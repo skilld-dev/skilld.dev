@@ -517,7 +517,7 @@ export default defineNuxtConfig({
         upload_source_maps: false,
       },
     },
-    storage: {
+    kv: {
       'data': {
         driver: 'cloudflare-kv-binding',
         binding: 'KV_DATA',
@@ -546,10 +546,16 @@ export default defineNuxtConfig({
         defaultTtl: 30 * 24 * 60 * 60,
       },
     },
-    // Nitro imports dev mounts in Node at build time, where the Cache API does
-    // not exist. Dev and Vitest get an in-memory mount instead.
-    devStorage: {
-      'edge-cache': { driver: 'memory' },
+    // Node has no Cache API. Use memory during development and prerendering.
+    $development: {
+      kv: {
+        'edge-cache': { driver: 'memory' },
+      },
+    },
+    $prerender: {
+      kv: {
+        'edge-cache': { driver: 'memory' },
+      },
     },
     experimental: {
       tasks: true,
