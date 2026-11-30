@@ -347,8 +347,19 @@ export async function querySkills(event: H3Event, opts: SkillsQuery): Promise<Sk
   // Search path: the IN clause already bounds the row set to the fused
   // candidates, so we fetch it whole and rank, collapse and page in JS.
   if (searchHits) {
+    const searchSelectRow = includeDependencies ? `${SELECT_SKILL_ROW_BASE}, s.rendered_raw` : SELECT_SKILL_ROW_BASE
+    // Materialize counts before joining candidates, so each Repository is counted once.
+    // Count all resolved siblings, since filtered candidates cannot determine canonical links.
     const rows = await db
-      .prepare(`SELECT ${selectSkillRow}, s.abstractness_category ${FROM_SKILLS_JOIN_REPOS} ${where}`)
+      .prepare(`WITH search_skills AS MATERIALIZED (
+        SELECT ${searchSelectRow}, s.abstractness_category ${FROM_SKILLS_JOIN_REPOS} ${where}
+      ), search_repo_counts AS MATERIALIZED (
+        SELECT candidate_repos.owner, candidate_repos.repo, ${repoSkillCountSql('candidate_repos')}
+        FROM (SELECT DISTINCT owner, repo FROM search_skills) candidate_repos
+      )
+      SELECT search_skills.*, search_repo_counts.repo_skill_count
+      FROM search_skills
+      JOIN search_repo_counts USING (owner, repo)`)
       .bind(...params)
       .all<SkillRow & { abstractness_category: string | null }>()
 
