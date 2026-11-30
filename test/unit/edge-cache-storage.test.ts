@@ -126,7 +126,7 @@ vi.mock('node:url', async (importOriginal) => {
 const config = await import('../../nuxt.config') as {
   default: {
     nitro?: {
-      storage?: Record<string, Record<string, unknown> & { driver?: string }>
+      kv?: Record<string, Record<string, unknown> & { driver?: string }>
     }
   }
 }
@@ -142,7 +142,7 @@ const SKILL_LIVE_SWR_WINDOW_SECONDS = 691_200
 
 describe('edge-cache-storage mount as production configures it', () => {
   it('keeps a no-TTL write past skill-live\'s fresh + stale window', async () => {
-    const { driver: _driver, ...productionOptions } = config.default.nitro!.storage!['edge-cache']!
+    const { driver: _driver, ...productionOptions } = config.default.nitro!.kv!['edge-cache']!
     const { cache, entries } = memoryCache()
     const storage = createStorage()
     storage.mount('edge-cache', edgeCacheDriver({ cache: () => cache, ...productionOptions } as EdgeCacheStorageOptions))
