@@ -1,15 +1,13 @@
 import { createSentryInitOptions } from '@harlan-zw/nuxt-sentry/server'
 import * as Sentry from '@sentry/nuxt'
+import { useRuntimeConfig } from '#app'
 import { filterClientReport, isLocalReportingHost, scrubSentryBreadcrumb, scrubSentryEvent, SENTRY_DSN, SENTRY_TUNNEL_PATH } from './shared/sentry'
 
 if (!import.meta.dev && window.location.protocol === 'https:' && !isLocalReportingHost(window.location.hostname)) {
-  // No `release` here on purpose. The Sentry bundler plugin injects the release
-  // it was configured with into the client bundle, and the SDK reads that when
-  // the option is absent. Passing it explicitly would mean reading process.env
-  // from browser code, which is not reliably defined.
   Sentry.init({
     dsn: SENTRY_DSN,
     environment: 'production',
+    release: useRuntimeConfig().public.sentryRelease || undefined,
     // Envelopes go to the Worker, which forwards them, so sentry.io never
     // receives a visitor's IP address.
     tunnel: SENTRY_TUNNEL_PATH,
