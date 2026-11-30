@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import type { H3Event } from 'h3'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clusterMembersSql } from '../../layers/registry/server/utils/cluster-membership'
 import { getGeneratedBatch } from '../../layers/registry/server/utils/skill-generated'
 import { SKILLS_LEADERBOARD_COUNT_SQL, SKILLS_LEADERBOARD_PAGE_SQL } from '../../layers/registry/server/utils/skills-leaderboard'
-import { queryAllSkillsForSitemap } from '../../layers/registry/server/utils/skills-registry'
+import { queryAllSkillsForSitemap, querySkills } from '../../layers/registry/server/utils/skills-registry'
 import { COMMUNITY_DIRECTORY_SQL } from '../../server/utils/community'
 import { RECENT_UPDATES_SQL } from '../../server/utils/recent-updates-query'
 import { allMigrations, createSqliteD1 } from './helpers/d1-sqlite'
@@ -14,6 +15,13 @@ import { allMigrations, createSqliteD1 } from './helpers/d1-sqlite'
  */
 
 const COLUMNS = 'owner, name, repo, display_name, stars, category, is_abstract'
+
+// Retrieval supplies candidates. Hydration, ranking, and duplicate collapse use real code and SQLite.
+const retrieve = vi.hoisted(() => vi.fn())
+vi.mock('../../layers/registry/server/utils/skill-search', async importOriginal => ({
+  ...await importOriginal<typeof import('../../layers/registry/server/utils/skill-search')>(),
+  hybridSkillSearch: retrieve,
+}))
 
 let h: ReturnType<typeof createSqliteD1>
 
@@ -30,6 +38,103 @@ function plan(sql: string, bindings: unknown[]): string {
 }
 
 describe('d1 read query plans', () => {
+  it.each([false, true])('counts search Repository siblings once with dependencies=%s', async (includeDependencies) => {
+    h = createSqliteD1(allMigrations())
+    h.raw.exec(`INSERT INTO repos (owner, repo, stars) VALUES ('acme', 'tools', 100), ('unrelated', 'tools', 10)`)
+    const insert = h.raw.prepare(`INSERT INTO skills
+      (owner, repo, name, display_name, slug, source_resolved, rendered_raw)
+      VALUES (?, 'tools', ?, ?, ?, 1, 'Use /skill-001.')`)
+    const keys: string[] = []
+    for (let index = 0; index < 600; index++) {
+      const owner = index < 200 ? 'acme' : 'unrelated'
+      const name = `skill-${String(index).padStart(3, '0')}`
+      insert.run(owner, name, name, `${owner}/tools/${name}`)
+      if (index < 24)
+        keys.push(`${owner}/tools/${name}`)
+    }
+    retrieve.mockResolvedValue({ keys, scoreByKey: new Map(keys.map((key, index) => [key, 1 - index / 100])), mode: 'lexical' })
+
+    // A temporary view makes sibling reads observable without changing the production schema.
+    let resolutionReads = 0
+    h.raw.function('tracked_resolution', (value: unknown) => {
+      resolutionReads++
+      return Number(value)
+    })
+    const columns = (h.raw.prepare('PRAGMA table_info(skills)').all() as { name: string }[])
+      .filter(column => column.name !== 'source_resolved')
+      .map(column => `"${column.name}"`)
+      .join(', ')
+    h.raw.exec(`CREATE TEMP VIEW skills AS
+      SELECT ${columns}, tracked_resolution(source_resolved) AS source_resolved FROM main.skills`)
+
+    const event = { context: { platform: { db: h.db } } } as unknown as H3Event
+    const result = await querySkills(event, { search: 'needle', includeDependencies })
+
+    expect(result.total).toBe(24)
+    expect(result.items.map(skill => skill.registryPath)).toEqual(keys.map(key => `/gh/${key}`))
+    expect(result.items[0]?.dependencies).toEqual(includeDependencies ? ['skill-001'] : undefined)
+    // One eligibility read per candidate plus one pass over its 200 siblings suffices.
+    expect(resolutionReads).toBeLessThanOrEqual(250)
+  })
+
+  it.each([false, true])('preserves search links, groups, and pages with dependencies=%s', async (includeDependencies) => {
+    h = createSqliteD1(allMigrations())
+    h.raw.exec(`
+      INSERT INTO repos (owner, repo, stars) VALUES
+        ('acme', 'tools', 100), ('acme', 'solo', 100), ('mirror', 'tools', 10);
+      INSERT INTO skills (owner, repo, name, display_name, slug, source_resolved, rendered_raw_sha256, rendered_raw)
+      VALUES
+        ('acme', 'tools', 'deploy', 'Deploy', 'acme/tools/deploy', 1, '${'a'.repeat(64)}', 'Use /review.'),
+        ('acme', 'tools', 'review', 'Review', 'acme/tools/review', 1, '${'b'.repeat(64)}', ''),
+        ('acme', 'tools', 'unmatched', 'Unmatched', 'acme/tools/unmatched', 1, NULL, ''),
+        ('acme', 'solo', 'only', 'Only', 'acme/solo/only', 1, '${'c'.repeat(64)}', ''),
+        ('acme', 'solo', 'gone', 'Gone', 'acme/solo/gone', 0, NULL, ''),
+        ('mirror', 'tools', 'deploy', 'Deploy', 'mirror/tools/deploy', 1, '${'a'.repeat(64)}', 'Use /review.');
+      UPDATE skills SET abstractness_category = 'testing' WHERE name = 'review';
+    `)
+    const keys = ['acme/tools/deploy', 'acme/tools/review', 'acme/solo/only', 'acme/solo/gone', 'mirror/tools/deploy']
+    retrieve.mockResolvedValue({ keys, scoreByKey: new Map(keys.map((key, index) => [key, 1 - index / 10])), mode: 'lexical' })
+    const plans: string[] = []
+    const db = new Proxy(h.db, {
+      get(target, property, receiver) {
+        if (property !== 'prepare')
+          return Reflect.get(target, property, receiver)
+        return (sql: string) => {
+          const statement = target.prepare(sql)
+          return {
+            ...statement,
+            bind(...values: unknown[]) {
+              plans.push(plan(sql, values))
+              return statement.bind(...values)
+            },
+          }
+        }
+      },
+    })
+    const event = { context: { platform: { db } } } as unknown as H3Event
+    const opts = { search: 'needle', includeDependencies, limit: 2 }
+    const first = await querySkills(event, opts)
+    const second = await querySkills(event, { ...opts, page: 2 })
+    const unique = await querySkills(event, { ...opts, uniqueOwners: true })
+    const scoped = await querySkills(event, { ...opts, owner: 'acme', repo: 'solo' })
+    const filtered = await querySkills(event, { ...opts, category: 'testing' })
+
+    expect(first.items.map(skill => skill.registryPath)).toEqual(['/gh/acme/tools/deploy', '/gh/acme/tools/review'])
+    expect(first.items[0]).toMatchObject({ sourceCount: 2, alternateSources: [{ owner: 'mirror', repo: 'tools', slug: 'mirror/tools/deploy' }] })
+    expect(first.items[0]?.dependencies).toEqual(includeDependencies ? ['review'] : undefined)
+    expect(first).toMatchObject({ total: 3, page: 1, pages: 2, facets: [{ owner: 'acme', count: 3 }], mode: 'lexical' })
+    expect(second.items.map(skill => skill.registryPath)).toEqual(['/gh/acme/solo'])
+    expect(second).toMatchObject({ total: 3, page: 2, pages: 2, facets: first.facets })
+    expect(unique.items.map(skill => skill.registryPath)).toEqual(['/gh/acme/tools/deploy'])
+    expect(unique).toMatchObject({ total: 1, facets: [{ owner: 'acme', count: 1 }] })
+    expect(scoped.items.map(skill => skill.registryPath)).toEqual(['/gh/acme/solo'])
+    expect(scoped.total).toBe(1)
+    expect(filtered.items.map(skill => skill.registryPath)).toEqual(['/gh/acme/tools/review'])
+    expect(filtered.total).toBe(1)
+    expect(plans.join('\n')).toContain('idx_skills_identity_path')
+    expect(plans.join('\n')).not.toMatch(/SCAN (?:s|repo_skills)\b/)
+  })
+
   it('finds category members through the partial category index', () => {
     h = createSqliteD1(allMigrations())
     const { sql, params } = clusterMembersSql(COLUMNS, ['testing', 'ci-cd'], [])
