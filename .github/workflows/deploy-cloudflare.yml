@@ -61,8 +61,7 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=8192
           NUXT_AI_READY_RUNTIME_SYNC_SECRET: ${{ secrets.NUXT_AI_READY_RUNTIME_SYNC_SECRET }}
-          # Enables Sentry source-map upload + release injection so client errors
-          # are un-minified and tagged with a release (fixes release: None on SKILLD-1).
+          # Enables Sentry source map uploads. The Nuxt payload supplies the browser release ID.
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
       # Sentry deletes source maps only after it uploads them. Skew storage

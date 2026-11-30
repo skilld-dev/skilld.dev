@@ -38,6 +38,7 @@ const LAZY_ONLY_VENDOR = /[\\/]node_modules[\\/](?:zod|rangi)[\\/]|comark-conten
 
 const hasSentryAuthToken = Boolean(process.env.SENTRY_AUTH_TOKEN)
   || existsSync('.env.sentry-build-plugin')
+const sentryReleaseId = sentryRelease()
 
 export default defineNuxtConfig({
   checkin: { external: externalCheckin },
@@ -488,8 +489,12 @@ export default defineNuxtConfig({
       // into the paid production project.
       enabled: sentryReportingEnabled({ nodeEnv: process.env.NODE_ENV, ci: process.env.CI }),
       environment: 'production',
-      release: sentryRelease() ?? '',
+      release: sentryReleaseId ?? '',
       tracesSampleRate: 0.05,
+    },
+    public: {
+      // Deliver the release with the Nuxt payload so unchanged chunks keep their URLs.
+      sentryRelease: sentryReleaseId ?? '',
     },
   },
 
@@ -970,7 +975,7 @@ export default defineNuxtConfig({
     authToken: process.env.SENTRY_AUTH_TOKEN,
     // Pin the name the bundler plugin associates sourcemaps with, so it matches
     // the release the runtime reports instead of whatever it infers.
-    release: { name: sentryRelease() },
+    release: { name: sentryReleaseId, inject: false },
     sourcemaps: {
       disable: !hasSentryAuthToken,
       // Name `.output` explicitly: `**` skips dot folders, so the old glob
