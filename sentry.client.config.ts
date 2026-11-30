@@ -1,14 +1,17 @@
 import { createSentryInitOptions } from '@harlan-zw/nuxt-sentry/server'
 import * as Sentry from '@sentry/nuxt'
+import { tryUseNuxtApp } from '#app'
 import { filterClientReport, isLocalReportingHost, scrubSentryBreadcrumb, scrubSentryEvent, SENTRY_DSN, SENTRY_TUNNEL_PATH } from './shared/sentry'
 
 if (!import.meta.dev && window.location.protocol === 'https:' && !isLocalReportingHost(window.location.hostname)) {
+  // Nuxt moves the rendered config into the app as it starts.
+  const release = tryUseNuxtApp()?.$config.public.sentryRelease
+    ?? window.__NUXT__?.config?.public?.sentryRelease
+
   Sentry.init({
     dsn: SENTRY_DSN,
     environment: 'production',
-    // Static plugin imports run before Nuxt creates the app context.
-    // The rendered runtime config already exists on the window payload.
-    release: window.__NUXT__?.config?.public?.sentryRelease || undefined,
+    release: release || undefined,
     // Envelopes go to the Worker, which forwards them, so sentry.io never
     // receives a visitor's IP address.
     tunnel: SENTRY_TUNNEL_PATH,
