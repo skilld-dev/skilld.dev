@@ -25,6 +25,13 @@ export default defineJob({
       await ctx.fail(`repo fetch ${result.status}`)
       return
     }
+    if (result._tag === 'input_rejected') {
+      // The gateway rejects this evidence on every attempt, and the recorded
+      // rejection stops the scheduler re-enqueueing it until the source
+      // pushes, the prompt changes, or the model changes.
+      await ctx.fail(result.reason)
+      return
+    }
     emitOperationalEvent(createWideEvent({ operation: 'repository-purpose', outcome: result.purpose, repo: `${input.owner}/${input.repo}` }))
     ctx.reportStats?.({ rowsFetched: 1, rowsInserted: 1 })
   },

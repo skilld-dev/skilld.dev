@@ -5,6 +5,7 @@ import { getRawFile, getRepoSummary, getTree } from './github-client'
 import {
   classifyRepositoryPurpose,
   decideRepositoryPurposeAdmission,
+  parseAiGatewayUserInputError,
   REPOSITORY_PURPOSE_MODEL,
   REPOSITORY_PURPOSE_PROMPT_VERSION,
   REPOSITORY_PURPOSE_REFRESH_SECONDS,
@@ -14,14 +15,18 @@ import { markRepoMissing } from './sync-repo'
 export type RepositoryPurposeJudge = (state: RepositoryPurposeEvidence) => Promise<unknown>
 export interface RepositoryIdentity { owner: string, repo: string }
 export interface RepositoryPurposeSourceMissing { _tag: 'source_missing', status: 404 | 410 }
-export type RepositoryPurposeRefresh = RepositoryPurposeFinding | RepositoryPurposeSourceMissing
+export interface RepositoryPurposeInputRejected { _tag: 'input_rejected', reason: string }
+export type RepositoryPurposeRefresh = RepositoryPurposeFinding | RepositoryPurposeSourceMissing | RepositoryPurposeInputRejected
 
 export async function listRepositoryPurposeCandidates(db: D1Database, now: number): Promise<RepositoryIdentity[]> {
   // Completed jobs are retained in `jobs` forever, so a correlated read over
   // that table walks every finished classification for every candidate. Active
   // jobs are bounded by in-flight work and reachable through the partial
   // idx_jobs_active index, and terminal failures are moved to `failed_jobs`,
-  // where the one day retry wait is a failed_at index seek.
+  // where the one day retry wait is a failed_at index seek. A gateway user
+  // input error never clears by retrying the same evidence, so its recorded
+  // rejection in `repository_purpose_input_errors` blocks until the source
+  // pushes, the prompt changes, or the model changes.
   const blocking = await db.prepare(`
     SELECT json_extract(payload,'$.owner') AS owner, json_extract(payload,'$.repo') AS repo
     FROM jobs INDEXED BY idx_jobs_active
@@ -38,6 +43,12 @@ export async function listRepositoryPurposeCandidates(db: D1Database, now: numbe
     WHERE r.broken_since IS NULL AND r.repo_skill_count>0
       AND (p.owner IS NULL OR p.prompt_version!=?1 OR p.model_id!=?3 OR p.evaluated_at<?2 OR r.pushed_at>p.evaluated_at)
       AND NOT EXISTS (SELECT 1 FROM json_each(?4) AS b WHERE b.value=r.owner||'/'||r.repo)
+      AND NOT EXISTS (
+        SELECT 1 FROM repository_purpose_input_errors e
+        WHERE e.owner=r.owner AND e.repo=r.repo
+          AND e.prompt_version=?1 AND e.model_id=?3
+          AND COALESCE(r.pushed_at,0)<=e.failed_at
+      )
     ORDER BY r.tree_truncated_at IS NOT NULL DESC, r.repo_skill_count>100 DESC,
       EXISTS(SELECT 1 FROM skills s WHERE s.owner=r.owner AND s.repo=r.repo) DESC,
       COALESCE(p.evaluated_at,0),r.owner,r.repo LIMIT 25
@@ -97,6 +108,31 @@ export async function persistRepositoryPurpose(db: D1Database, finding: Reposito
       evaluated_at=excluded.evaluated_at
     WHERE excluded.evaluated_at >= repository_purpose.evaluated_at
   `).bind(finding.evidence.owner, finding.evidence.repo, finding.purpose, finding.probability, finding.reason, finding.model, REPOSITORY_PURPOSE_MODEL, finding.sourceCommit, finding.promptVersion, JSON.stringify(finding.evidence), JSON.stringify(finding.answer), now).run()
+  // A recorded gateway rejection describes evidence the next finding replaced,
+  // so the classification succeeding clears it instead of leaving a stale block.
+  await db.prepare('DELETE FROM repository_purpose_input_errors WHERE owner=? AND repo=?')
+    .bind(finding.evidence.owner, finding.evidence.repo)
+    .run()
+}
+
+/**
+ * A recorded gateway rejection outlives the failed job row, which retention
+ * prunes after thirty days. It blocks scheduling until the repository pushes,
+ * the prompt changes, or the model changes.
+ */
+export async function persistRepositoryPurposeInputError(
+  db: D1Database,
+  input: RepositoryIdentity,
+  outcome: { code: number, reason: string },
+  now: number,
+): Promise<void> {
+  await db.prepare(`
+    INSERT INTO repository_purpose_input_errors (owner,repo,code,reason,prompt_version,model_id,failed_at)
+    VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(owner,repo) DO UPDATE SET
+      code=excluded.code,reason=excluded.reason,prompt_version=excluded.prompt_version,
+      model_id=excluded.model_id,failed_at=excluded.failed_at
+  `).bind(input.owner, input.repo, outcome.code, outcome.reason, REPOSITORY_PURPOSE_PROMPT_VERSION, REPOSITORY_PURPOSE_MODEL, now).run()
 }
 
 export async function refreshRepositoryPurpose(deps: {
@@ -120,11 +156,22 @@ export async function refreshRepositoryPurpose(deps: {
   if (cached) {
     return { _tag: 'classified', purpose: cached.purpose, probability: cached.probability, reason: cached.reason, model: cached.model, sourceCommit: cached.source_commit, promptVersion: cached.prompt_version, evidence: JSON.parse(cached.evidence), answer: JSON.parse(cached.answer) }
   }
-  const result = await classifyRepositoryPurpose(evidence, deps.judge)
-  if (result._tag === 'rejected')
-    throw new Error(`Repository purpose classification failed: ${result.reason}`)
-  await persistRepositoryPurpose(deps.db, result, now)
-  return result
+  let classified: RepositoryPurposeFinding | { _tag: 'rejected', reason: 'invalid_answer' }
+  try {
+    classified = await classifyRepositoryPurpose(evidence, deps.judge)
+  }
+  catch (error) {
+    const rejected = parseAiGatewayUserInputError(error)
+    if (!rejected)
+      throw error
+    const reason = `ai gateway ${rejected.code}: user input error`
+    await persistRepositoryPurposeInputError(deps.db, input, { code: rejected.code, reason }, now)
+    return { _tag: 'input_rejected', reason }
+  }
+  if (classified._tag === 'rejected')
+    throw new Error(`Repository purpose classification failed: ${classified.reason}`)
+  await persistRepositoryPurpose(deps.db, classified, now)
+  return classified
 }
 
 export async function checkRepositoryPurposeAdmission(
@@ -144,5 +191,7 @@ export async function checkRepositoryPurposeAdmission(
   const finding = await classify()
   if (finding._tag === 'source_missing')
     return { _tag: 'held' as const, reason: `repo fetch ${finding.status}` }
+  if (finding._tag === 'input_rejected')
+    return { _tag: 'held' as const, reason: finding.reason }
   return decideRepositoryPurposeAdmission({ purpose: finding.purpose, hasStoredSkills: false, humanEligible: false, ownerVerified: false })
 }
