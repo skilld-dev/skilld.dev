@@ -31,7 +31,7 @@ import { pageRobots } from '../../utils/page-admissions'
 const targetCount = AGENT_TARGETS.length
 
 /**
- * Values shown before the rest fold away. Seventy-three chips made a wall
+ * Values shown before the rest fold away. Seventy-nine chips made a wall
  * twelve rows tall, so the list leads with the CLI's first targets, which are
  * the Agents most devs run, and the rest wait behind one button.
  */

@@ -18,9 +18,12 @@ describe('developers page API setup', () => {
     const codes = curl.findAll('code').map(code => code.text())
     expect(codes).toContain(apiSnippets.curlQuickStart)
     expect(codes).not.toContain(apiSnippets.sdkInstall)
+    expect(codes).not.toContain(apiSnippets.sdkCliExample)
     expect(curl.find('a[aria-current="true"][href*="sample=curl"]').exists()).toBe(true)
 
     const sdk = await mountAt('/developers?setup=api')
-    expect(sdk.findAll('code').map(code => code.text())).toContain(apiSnippets.sdkInstall)
+    const sdkCodes = sdk.findAll('code').map(code => code.text())
+    expect(sdkCodes).toContain(apiSnippets.sdkInstall)
+    expect(sdkCodes).toContain(apiSnippets.sdkCliExample)
   })
 })

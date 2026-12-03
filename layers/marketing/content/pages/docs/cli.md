@@ -1,14 +1,14 @@
 ---
 title: skilld CLI reference
-description: Every skilld command with its help text. Generated from the CLI help for skilld 3.3.0.
+description: Every skilld command with its help text. Generated from the CLI help for skilld 3.8.0.
 label: Reference
 author: Harlan Wilton
 command: curl -fsSL https://skilld.dev/install.sh | sh
 publishedAt: 2026-09-01
-updatedAt: 2026-10-02
+updatedAt: 2026-12-03
 ---
 
-Generated from `skilld --help` for skilld `3.3.0`. Run `npx skilld <command>`, or install the CLI once. On macOS and Linux, run `curl -fsSL https://skilld.dev/install.sh | sh`. On Windows, run `irm https://skilld.dev/install.ps1 | iex` in PowerShell. With Node.js, run `npm install --global skilld`.
+Generated from `skilld --help` for skilld `3.8.0`. Run `npx skilld <command>`, or install the CLI once. On macOS and Linux, run `curl -fsSL https://skilld.dev/install.sh | sh`. On Windows, run `irm https://skilld.dev/install.ps1 | iex` in PowerShell. With Node.js, run `npm install --global skilld`.
 
 The npm package selects a native executable for your system. It has no JavaScript engine or fallback.
 
@@ -20,9 +20,12 @@ Search, run, install, and keep Skills current
 Usage: skilld [OPTIONS] <COMMAND>
 
 Commands:
+  agents      List supported or detected Agent targets
+  doctor      Sweep Skill files and review source ownership, copies, and cleanup actions
+  sync        Sync declared Skills and their required Skills to Agent targets
   search      Search for Skills
   install     Install a Skill, or restore the Skills in your lockfile
-  add         Install every Skill a Repository, curator, or collection names
+  add         Install Skills from a Repository, curator, or collection
   run         Load a Skill for this session without installing it
   list        List installed Skills
   view        View an installed Skill, or a Skill, Repository, curator, or collection on skilld.dev
@@ -54,6 +57,88 @@ Options:
       --plain    Output stable text without terminal formatting
   -h, --help     Print help
   -V, --version  Print version
+
+Agents: add --json to agents, doctor, sync, search, run, install, add, list, remove,
+verify, update --check, view with a registry ref, browse, trending, tracks, index,
+curators, account, like, unlike, likes, watch, unwatch, watches, changes, stars,
+collection, and tokens. Read data when _tag is Success.
+Other commands answer in text. Add --plain to them for stable text.
+```
+
+## skilld agents
+
+List supported or detected Agent targets.
+
+```text
+List supported or detected Agent targets
+
+Usage: skilld agents [OPTIONS]
+
+Options:
+  -g, --global    Check Agent target detection in the global scope
+      --json      Output stable JSON for Agents and automation
+      --detected  Show only Agent targets detected in this environment
+      --plain     Output stable text without terminal formatting
+  -h, --help      Print help
+```
+
+## skilld doctor
+
+Sweep Skill files and review source ownership, copies, and cleanup actions.
+
+```text
+Sweep Skill files and review source ownership, copies, and cleanup actions
+
+Usage: skilld doctor [OPTIONS] [ROOT]...
+
+Arguments:
+  [ROOT]...  Scan these roots. The default is your home directory
+
+Options:
+      --exclude <GLOB>         Prune paths matching this glob. Repeat for several patterns
+      --json                   Output stable JSON for Agents and automation
+      --include-excluded       Include dependency, cache, staging, and backup directories
+      --plain                  Output stable text without terminal formatting
+      --include-worktrees      Include Git worktrees and their staging directories, including explicit roots
+      --max-depth <MAX_DEPTH>  Stop descending after this many directories [default: 20]
+      --check-sources          Check source candidates through skilld.dev. Limited to 20 Skills per scan
+  -h, --help                   Print help
+```
+
+## skilld sync
+
+Sync declared Skills and their required Skills to Agent targets.
+
+```text
+Sync declared Skills and their required Skills to Agent targets.
+
+Sync also removes each Skill it installed that no declaration names.
+
+Usage: skilld sync [OPTIONS]
+
+Options:
+      --json
+          Output stable JSON for Agents and automation
+
+      --manifest <MANIFEST>
+          Read declarations from this JSON file
+
+          [default: .skills/skilld.json]
+
+      --check
+          Check declarations, local sources, and installed content without installing
+
+      --plain
+          Output stable text without terminal formatting
+
+      --adopt
+          Adopt unmanaged links only when their files match the declared source
+
+  -g, --global
+          Sync to account-level Agent targets
+
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## skilld search
@@ -66,12 +151,13 @@ Search for Skills
 Usage: skilld search [OPTIONS] [QUERY]...
 
 Arguments:
-  [QUERY]...
+  [QUERY]...  The search text, up to 200 bytes
 
 Options:
-      --json   Output stable JSON for Agents and automation
-      --plain  Output stable text without terminal formatting
-  -h, --help   Print help
+      --json       Output stable JSON for Agents and automation
+      --limit <N>  Skills to show, from 1 to 50. The default is 20
+      --plain      Output stable text without terminal formatting
+  -h, --help       Print help
 ```
 
 ## skilld install
@@ -116,9 +202,23 @@ Options:
           Select an Agent target. Repeat --agent to select several.
           Values: claude-code, cursor, windsurf, cline, codex, github-copilot,
                   gemini-cli, goose, amp, opencode, roo, antigravity, openclaw,
-                  hermes, kiro, kilo, droid, trae, zed.
-          Use --agent all to select every Agent target.
+                  hermes, kiro, kilo, droid, trae, zed, aider-desk,
+                  antigravity-cli, astrbot, augment, bob, codearts-agent,
+                  codebuddy, codemaker, codestudio, command-code, continue,
+                  cortex, crush, deepagents, devin, dexto, firebender, forgecode,
+                  fx, inference-sh, jazz, junie, iflow-cli, kimchi, kimi-code-cli,
+                  kode, lingma, loaf, mcpjam, minimax-code, moxby, mux, openhands,
+                  ona, pi, posit-assistant, qoder, qoder-cn, qwen-code, replit,
+                  reasonix, rovodev, sarvam-code, tabnine-cli, terramind,
+                  tinycloud, trae-cn, warp, zcode, zencoder, zenflow, neovate,
+                  pochi, adal, autohand-code, eve, grok, mistral-vibe,
+                  promptscript, universal.
+          Use --agent all to select every Agent target. '*' is an alias for all.
           Default: every Agent target skilld detects. If skilld detects none, it uses agent.targets.
+          Detection skips targets that share a directory with an earlier target.
+          Select them with --agent: antigravity-cli, deepagents, dexto,
+                  firebender, fx, kimi-code-cli, loaf, pi, qoder-cn, replit,
+                  sarvam-code, trae-cn, warp, zenflow, promptscript, universal.
 
       --plain
           Output stable text without terminal formatting
@@ -133,6 +233,20 @@ Options:
           Without --direct, these selectors use hosted Artifact delivery.
           A direct install records the unverified source status.
 
+      --allow <BEHAVIORS>
+          Approve Skill behaviors that need the user's approval. Separate ids with commas.
+          A remote install stops before it writes a Skill with an unapproved behavior.
+          Only give this flag after the user approves those behaviors.
+
+      --rename <NAME>
+          Install the Skill under a new name. Updates the folder, lockfile key, and SKILL.md name.
+
+      --dry-run
+          Show what a lockfile restore would do without changing files
+
+      --frozen-lockfile
+          Verify locked Skills match recorded hashes without changing files
+
   -h, --help
           Print help (see a summary with '-h')
 
@@ -144,23 +258,30 @@ Examples:
 
 ## skilld add
 
-Install every Skill a Repository, curator, or collection names.
+Install Skills from a Repository, curator, or collection.
 
 ```text
-Install every Skill a Repository, curator, or collection names.
+Install Skills from a GitHub Repository or collection.
 
 Give REF as:
   OWNER/REPOSITORY
-      Install every Skill the Repository carries.
+      Choose Skills from the Repository.
   @LOGIN
-      Install every Skill the curator's collections name.
+      Choose Skills from the curator's collections.
   @LOGIN/SLUG
-      Install every Skill one collection names.
+      Choose Skills from one collection.
   Any SOURCE skilld install accepts
       Install that one Skill.
 
-Each Skill installs through the same hosted Artifact path skilld install uses.
-Run skilld run REF first to see the Skills a ref names.
+A normal terminal asks which Skills to install.
+If selection cannot run, use --all or --skill to choose listed Skills.
+
+Files install in the current project for detected agents.
+Use --agent to choose an agent. Use --global for all projects.
+
+Use skilld run OWNER/REPOSITORY to list the Skills first.
+Listing and installation never request registry indexing.
+Delivery failures never switch to direct installation.
 
 Usage: skilld add [OPTIONS] <REF>
 
@@ -170,7 +291,7 @@ Arguments:
 
 Options:
       --global
-          Install to your account-level Agent targets. The default is the current project.
+          Install for your agents across projects. The default is the current project.
 
       --json
           Output stable JSON for Agents and automation
@@ -187,20 +308,35 @@ Options:
           Values: copy, symlink. The default comes from install.mode.
 
       --direct
-          Fetch a public GitHub Repository without going through skilld.dev.
-          Only one Skill source accepts --direct. A direct install records the unverified source status.
+          Read a public GitHub Repository or one explicit Skill source without skilld.dev.
+          Direct installation records unverified and skips the Artifact attestation.
+          Curator and collection refs need hosted delivery.
 
       --all
-          Install every Skill the ref names without asking.
-          A terminal asks which Skills to install. Every other context installs all of them.
+          Install every listed Skill without asking which ones.
+          If selection cannot run, several Skills require this flag.
+          Skill behavior approval still applies.
+
+  -s, --skill <PATTERN>
+          Install listed Skills whose name matches PATTERN (supports globs such as 'core-*'). Repeat --skill for several.
+
+      --allow <BEHAVIORS>
+          Approve Skill behaviors that need the user's approval. Separate ids with commas.
+          Each Skill with an unapproved behavior stays uninstalled. The rest install.
+          Only give this flag after the user approves those behaviors.
+
+      --rename <NAME>
+          Install the single selected Skill under a new name. Updates the folder, lockfile key, and SKILL.md name.
 
   -h, --help
           Print help (see a summary with '-h')
 
 Examples:
-  npx skilld add skilld-dev/skills
-  npx skilld add @harlan-zw/nuxt --agent codex
-  npx skilld add skilld-dev/skills/vue --global
+  skilld add skilld-dev/skills
+  skilld add skilld-dev/skills --all --agent codex
+  skilld add skilld-dev/skills --skill 'core-*' --agent codex
+  skilld add skilld-dev/skills --all --direct
+  skilld add @harlan-zw/nuxt --all --global
 ```
 
 ## skilld run
@@ -252,6 +388,12 @@ Options:
           Give a github: source or a GitHub tree URL.
           A direct run carries the unverified source status.
 
+      --allow <BEHAVIORS>
+          Approve Skill behaviors that need the user's approval. Separate ids with commas.
+          A remote run stops before it loads a Skill with an unapproved behavior.
+          The stopped run names the behaviors and the exact command to approve them.
+          Only give this flag after the user approves those behaviors.
+
   -h, --help
           Print help (see a summary with '-h')
 
@@ -274,10 +416,12 @@ List installed Skills
 Usage: skilld list [OPTIONS]
 
 Options:
-  -g, --global  List Skills in the global scope
-      --json    Output stable JSON for Agents and automation
-      --plain   Output stable text without terminal formatting
-  -h, --help    Print help
+  -g, --global         List Skills in the global scope
+      --json           Output stable JSON for Agents and automation
+      --all            List Skills from both project and global scopes
+      --plain          Output stable text without terminal formatting
+      --agent <AGENT>  Filter Skills installed for these Agent targets. Repeat --agent for several
+  -h, --help           Print help
 ```
 
 ## skilld view
@@ -335,7 +479,7 @@ Remove an installed Skill
 Usage: skilld remove [OPTIONS] <SKILL>
 
 Arguments:
-  <SKILL>
+  <SKILL>  The installed Skill name
 
 Options:
   -g, --global  Remove a Skill from the global scope
@@ -355,14 +499,34 @@ Usage: skilld update [OPTIONS] [SKILL]
 
 Arguments:
   [SKILL]
+          One installed Skill name. Without it, every installed Skill updates
 
 Options:
-      --check        Check update relations without changing files
-      --json         Output stable JSON for Agents and automation
-      --interactive  Select Skill updates in a terminal
-      --plain        Output stable text without terminal formatting
-  -g, --global       Update Skills in the global scope
-  -h, --help         Print help
+      --json
+          Output stable JSON for Agents and automation
+
+      --source <SOURCE>
+          Only check or update Skills from this source (e.g. OWNER/REPOSITORY)
+
+      --check
+          Check update relations without changing files
+
+      --plain
+          Output stable text without terminal formatting
+
+      --interactive
+          Select Skill updates in a terminal
+
+  -g, --global
+          Update Skills in the global scope
+
+      --allow <BEHAVIORS>
+          Approve Skill behaviors that need the user's approval. Separate ids with commas.
+          An update stops before it writes a Skill version that adds an unapproved behavior.
+          Only give this flag after the user approves those behaviors.
+
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## skilld verify
@@ -375,7 +539,7 @@ Verify a Skill source and report its source status
 Usage: skilld verify [OPTIONS] [SKILL]
 
 Arguments:
-  [SKILL]
+  [SKILL]  One installed Skill name. Without it, skilld verifies every Skill in this project
 
 Options:
       --json   Output stable JSON for Agents and automation
@@ -497,7 +661,7 @@ Usage: skilld index [OPTIONS] <REPOSITORY>
 
 Arguments:
   <REPOSITORY>
-
+          The Repository as OWNER/REPOSITORY or a https://github.com URL
 
 Options:
       --json
@@ -590,10 +754,10 @@ Usage: skilld account set [OPTIONS] <KEY> <VALUE>
 
 Arguments:
   <KEY>
-
+          The setting, such as digest
 
   <VALUE>
-
+          The new value, such as off
 
 Options:
       --json
@@ -689,7 +853,7 @@ Arguments:
 
 Options:
       --json        Output stable JSON for Agents and automation
-      --limit <N>   Skills per page. The default is 20 for yours and 50 for a curator's
+      --limit <N>   Skills per page: up to 50 of yours, or 100 of a curator's. The default is 20 for yours and 50 for a curator's
       --offset <N>  Skip this many Skills, for the next page
       --plain       Output stable text without terminal formatting
   -h, --help        Print help
@@ -946,9 +1110,9 @@ Log in, check, or log out of your account
 Usage: skilld auth [OPTIONS] <COMMAND>
 
 Commands:
-  login
-  status
-  logout
+  login   Log in to your skilld.dev account
+  status  Show whether you are logged in, and as which account
+  logout  Log out and remove the stored sign-in
 
 Options:
       --json   Output stable JSON for Agents and automation
@@ -958,18 +1122,27 @@ Options:
 
 ### skilld auth login
 
+Log in to your skilld.dev account.
+
 ```text
+Log in to your skilld.dev account
+
 Usage: skilld auth login [OPTIONS]
 
 Options:
-      --json   Output stable JSON for Agents and automation
-      --plain  Output stable text without terminal formatting
-  -h, --help   Print help
+      --json        Output stable JSON for Agents and automation
+      --no-browser  Print the authorization URL without launching a browser
+      --plain       Output stable text without terminal formatting
+  -h, --help        Print help
 ```
 
 ### skilld auth status
 
+Show whether you are logged in, and as which account.
+
 ```text
+Show whether you are logged in, and as which account
+
 Usage: skilld auth status [OPTIONS]
 
 Options:
@@ -980,7 +1153,11 @@ Options:
 
 ### skilld auth logout
 
+Log out and remove the stored sign-in.
+
 ```text
+Log out and remove the stored sign-in
+
 Usage: skilld auth logout [OPTIONS]
 
 Options:
@@ -999,9 +1176,9 @@ Read, set, or list configuration values
 Usage: skilld config [OPTIONS] <COMMAND>
 
 Commands:
-  get
-  set
-  list
+  get   Print one configuration value
+  set   Save one configuration value for later commands
+  list  Print every configuration value
 
 Options:
       --json   Output stable JSON for Agents and automation
@@ -1011,11 +1188,15 @@ Options:
 
 ### skilld config get
 
+Print one configuration value.
+
 ```text
+Print one configuration value
+
 Usage: skilld config get [OPTIONS] <KEY>
 
 Arguments:
-  <KEY>
+  <KEY>  agent.targets or install.mode
 
 Options:
       --json   Output stable JSON for Agents and automation
@@ -1025,12 +1206,16 @@ Options:
 
 ### skilld config set
 
+Save one configuration value for later commands.
+
 ```text
+Save one configuration value for later commands
+
 Usage: skilld config set [OPTIONS] <KEY> <VALUE>
 
 Arguments:
-  <KEY>
-  <VALUE>
+  <KEY>    agent.targets or install.mode
+  <VALUE>  Agent target ids separated by commas, or copy or symlink for install.mode
 
 Options:
       --json   Output stable JSON for Agents and automation
@@ -1040,7 +1225,11 @@ Options:
 
 ### skilld config list
 
+Print every configuration value.
+
 ```text
+Print every configuration value
+
 Usage: skilld config list [OPTIONS]
 
 Options:
