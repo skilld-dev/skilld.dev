@@ -189,8 +189,8 @@ catalogs:
       specifier: 0.4.1
       version: 0.4.1
     '@harlan-zw/nuxt-cloudflare':
-      specifier: 0.6.1
-      version: 0.6.1
+      specifier: 0.6.3
+      version: 0.6.3
     '@harlan-zw/nuxt-dx':
       specifier: 0.3.0
       version: 0.3.0
@@ -597,7 +597,7 @@ importers:
         version: 5.20260901.1
       '@harlan-zw/nuxt-cloudflare':
         specifier: 'catalog:'
-        version: 0.6.1(b9c5c4d9318da7333b951613647f7d3c)
+        version: 0.6.3(b9c5c4d9318da7333b951613647f7d3c)
       '@harlan-zw/nuxt-dx':
         specifier: 'catalog:'
         version: 0.3.0(@nuxt/schema@4.7.0)(confbox@0.3.1)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.2.3)(mlly@1.8.2)(nuxt@4.7.0(4da22aac8a4424ec70e62b008099cc2e))(oxc-parser@0.157.0)(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.62.4)(vite@8.3.8(@types/node@26.4.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.1)))(vite@8.3.8(@types/node@26.4.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.1))(vue@3.5.46(typescript@6.0.3))
@@ -1908,8 +1908,8 @@ packages:
     peerDependencies:
       nuxt: ^4.6.0 || ^5.0.0
 
-  '@harlan-zw/nuxt-cloudflare@0.6.1':
-    resolution: {integrity: sha512-/gSlRVNaJ5Qtm77d0yyMrj/WGhrqgB6yw+Fj6SvvqYGM4UNlgszVwYIuMa7wYpS14mcAmr7TkrmhdPCyQiwgbQ==}
+  '@harlan-zw/nuxt-cloudflare@0.6.3':
+    resolution: {integrity: sha512-6bC2soQ0PdxxJhAt/KNRB4fc5ftHAbG8BKvOkOx6mfo4U2q4BOB5/onVxawiSMfIFzmMa7nPz6okdNo+ROPRKA==}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
@@ -11731,7 +11731,7 @@ snapshots:
 
   '@harlan-zw/nuxt-cf-jobs@0.4.2(d2cbffe912afa325f2c2128c94bc5704)':
     dependencies:
-      '@harlan-zw/nuxt-cloudflare': 0.6.1(2df2aa62656c2eac1cff1575b2a557fe)
+      '@harlan-zw/nuxt-cloudflare': 0.6.3(2df2aa62656c2eac1cff1575b2a557fe)
       '@nuxt/kit': 4.7.0(@nuxt/schema@4.7.0)(confbox@0.3.1)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.2.3)(mlly@1.8.2)(oxc-parser@0.157.0)(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.62.4)(vite@8.3.8(@types/node@26.4.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.1)))
       '@nuxt/schema': 4.7.0
       citty: 0.2.2
@@ -11856,7 +11856,7 @@ snapshots:
       - rolldown
       - unplugin
 
-  '@harlan-zw/nuxt-cloudflare@0.6.1(2df2aa62656c2eac1cff1575b2a557fe)':
+  '@harlan-zw/nuxt-cloudflare@0.6.3(2df2aa62656c2eac1cff1575b2a557fe)':
     dependencies:
       '@nuxt/kit': 4.7.0(@nuxt/schema@4.7.0)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.2.3)(mlly@1.8.2)(oxc-parser@0.157.0)(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.62.4)(vite@8.3.8(@types/node@26.4.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.1)))
       citty: 0.2.2
@@ -11925,7 +11925,7 @@ snapshots:
       - webpack
       - xml2js
 
-  '@harlan-zw/nuxt-cloudflare@0.6.1(b9c5c4d9318da7333b951613647f7d3c)':
+  '@harlan-zw/nuxt-cloudflare@0.6.3(b9c5c4d9318da7333b951613647f7d3c)':
     dependencies:
       '@nuxt/kit': 4.7.0(@nuxt/schema@4.7.0)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.2.3)(mlly@1.8.2)(oxc-parser@0.157.0)(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.62.4)(vite@8.3.8(@types/node@26.4.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.1)))
       citty: 0.2.2
