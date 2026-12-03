@@ -1,6 +1,7 @@
 import type { SkilldV1OperationDefinition } from 'skilld-sdk/contract'
 import type { ApiSampleCall } from '../../layers/marketing/app/utils/developer-setup'
 import { createSkilldClient } from 'skilld-sdk'
+import { createSkilldCli } from 'skilld-sdk/cli'
 import { skilldV1Protocol } from 'skilld-sdk/contract'
 import { describe, expect, it } from 'vitest'
 import { apiSampleCalls, curlCall, cursorInstallUrl, vscodeInstallUrl } from '../../layers/marketing/app/utils/developer-setup'
@@ -95,5 +96,42 @@ describe('aPI samples on the developers page', () => {
     expect(sdk).not.toHaveProperty('refused')
     // The SDK holds no token here, so only the cURL command carries one, and only for an account operation.
     expect(sentByCurl(operation!, curlCall(call))).toEqual({ ...sdk, token: operation!.access === 'account' })
+  })
+})
+
+describe('cLI SDK subpath', () => {
+  it('detects Agents through the native skilld --json runner', async () => {
+    const cli = createSkilldCli({
+      runner: async (_executable, args) => {
+        expect(args).toEqual(['agents', '--detected', '--json'])
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            schemaVersion: 1,
+            _tag: 'Success',
+            command: 'agents',
+            data: {
+              scope: 'project',
+              detectedOnly: true,
+              agents: [
+                {
+                  id: 'claude-code',
+                  displayName: 'Claude Code',
+                  projectSkillsDir: '.claude/skills',
+                  globalSkillsDir: '/home/dev/.claude/skills',
+                  detection: 'detected',
+                  detected: true,
+                },
+              ],
+            },
+          }),
+          stderr: '',
+        }
+      },
+    })
+    const result = await cli.detectAgents()
+    expect(result._tag).toBe('Ok')
+    if (result._tag === 'Ok')
+      expect(result.value.agents.map(agent => agent.id)).toEqual(['claude-code'])
   })
 })
