@@ -2,7 +2,7 @@
  * The coding agents skilld can install into.
  *
  * Mirrored by hand from the CLI's agent registry at
- * `crates/skilld-core/src/target.rs`, in the same order, as of skilld 3.6.4.
+ * `crates/skilld-core/src/target.rs`, in the same order, as of skilld 3.8.0.
  * The site and the CLI share no code, so this table drifts if a target is
  * added there without being added here. `/cli` lists these ids as the
  * `--agent` values and counts them.
@@ -10,7 +10,7 @@
  * The site never builds a per-agent command. The CLI detects the agent and
  * reports where it installed. Only `verify` survives here, because nothing the
  * CLI prints tells a user how to confirm the install landed in their editor.
- * The 54 targets 3.6.4 added have no checked step yet, so they carry `null`
+ * The 60 targets added since 3.6.4 have no checked step yet, so they carry `null`
  * and the site shows their project folder instead. Add a step only after
  * checking it in that Agent's own docs.
  */
@@ -251,7 +251,7 @@ export const AGENT_TARGETS: readonly AgentTarget[] = [
   {
     id: 'fx',
     label: 'fx',
-    projectDir: '.fx/skills',
+    projectDir: '.agents/skills',
     verify: null,
   },
   {
@@ -462,6 +462,42 @@ export const AGENT_TARGETS: readonly AgentTarget[] = [
     id: 'adal',
     label: 'AdaL',
     projectDir: '.adal/skills',
+    verify: null,
+  },
+  {
+    id: 'autohand-code',
+    label: 'Autohand Code CLI',
+    projectDir: '.autohand/skills',
+    verify: null,
+  },
+  {
+    id: 'eve',
+    label: 'Eve',
+    projectDir: 'agent/skills',
+    verify: null,
+  },
+  {
+    id: 'grok',
+    label: 'Grok Build',
+    projectDir: '.grok/skills',
+    verify: null,
+  },
+  {
+    id: 'mistral-vibe',
+    label: 'Mistral Vibe',
+    projectDir: '.vibe/skills',
+    verify: null,
+  },
+  {
+    id: 'promptscript',
+    label: 'PromptScript',
+    projectDir: '.agents/skills',
+    verify: null,
+  },
+  {
+    id: 'universal',
+    label: 'Universal',
+    projectDir: '.agents/skills',
     verify: null,
   },
 ] as const

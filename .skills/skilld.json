@@ -5,7 +5,7 @@
   "mode": "symlink",
   "skills": {
     "skilld": {
-      "source": "github:skilld-dev/skilld/skills/skilld#commit:a71ea9c8eefdd6e2578f9e62989ccac03133bc68"
+      "source": "github:skilld-dev/skilld/skills/skilld#commit:b60ba64ec79eb64790cf80225e7c7983eb139f6d"
     }
   }
 }

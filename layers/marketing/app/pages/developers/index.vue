@@ -429,6 +429,18 @@ const uiClass = 'font-medium text-default'
             </template>
           </div>
         </li>
+        <li v-if="sample === 'typescript'" :class="stepClass">
+          <span :class="indexClass" aria-hidden="true">06</span>
+          <div class="min-w-0">
+            <h3 class="text-base font-medium">
+              Drive the local CLI
+            </h3>
+            <p class="mt-2 text-sm leading-relaxed text-muted">
+              Import <code class="font-mono text-xs text-default">skilld-sdk/cli</code> to detect Agents, install Skills, and check updates through the native <code class="font-mono text-xs text-default">skilld</code> binary with <code class="font-mono text-xs text-default">--json</code>.
+            </p>
+            <SetupSnippet class="mt-3" :code="apiSnippets.sdkCliExample" label="TypeScript CLI SDK example" format="typescript" />
+          </div>
+        </li>
       </ol>
     </section>
 

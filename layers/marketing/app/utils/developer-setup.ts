@@ -199,4 +199,14 @@ export const apiSnippets = {
     `# ${apiSampleCalls.watch.note}`,
     curlCall(apiSampleCalls.watch),
   ].join('\n'),
+  sdkCliExample: [
+    `import { createSkilldCli } from 'skilld-sdk/cli'`,
+    '',
+    'const cli = createSkilldCli()',
+    'const agents = await cli.detectAgents()',
+    `if (agents._tag === 'Err')`,
+    '  throw new Error(agents.error.message)',
+    '',
+    'console.log(agents.value.agents)',
+  ].join('\n'),
 } as const
