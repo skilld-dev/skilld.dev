@@ -34,6 +34,7 @@ checks:
   - id: d1-queries
     paths:
       - 'server/**'
+      - 'layers/**/server/**'
       - 'migrations/**'
       - 'workers/**'
     mode: live
