@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { classifyRepositoryPurpose, decideRepositoryPurposeAdmission } from '../../layers/registry/server/utils/repository-purpose'
+import { classifyRepositoryPurpose, decideRepositoryPurposeAdmission, repositoryPurposeEvidenceSchema } from '../../layers/registry/server/utils/repository-purpose'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -29,6 +29,15 @@ function answer(purpose = 'directory', probability = 0.99) {
 }
 
 describe('repository purpose', () => {
+  it.each([40, 64])('accepts a %s character commit ID in evidence', (length) => {
+    const input = { ...evidence, sourceCommit: '0123456789abcdef'.repeat(4).slice(0, length) }
+    expect(repositoryPurposeEvidenceSchema.parse(input)).toEqual(input)
+  })
+
+  it.each(['', ...[39, 41, 63, 65].map(length => 'a'.repeat(length)), 'A'.repeat(40), 'A'.repeat(64), `${'a'.repeat(63)}g`, `${'a'.repeat(40)}\n`, `${'a'.repeat(64)}\n`])('rejects malformed commit ID %j', (sourceCommit) => {
+    expect(repositoryPurposeEvidenceSchema.safeParse({ ...evidence, sourceCommit }).success).toBe(false)
+  })
+
   it('reads a completed Workers AI binding result', async () => {
     const result = await classifyRepositoryPurpose(evidence, async () => ({ state: 'Completed', result: answer() }))
     expect(result).toMatchObject({ _tag: 'classified', purpose: 'directory', model: 'jev-1.13.0' })
