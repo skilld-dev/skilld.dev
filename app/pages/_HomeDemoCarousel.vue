@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { HomeDemoItem } from '../utils/home-demos'
 import DemoStage from '../components/DemoStage.vue'
-import { shuffled } from '../utils/random-order'
+import { shuffledAfterFirst } from '../utils/random-order'
 
 const { demos } = defineProps<{ demos: readonly HomeDemoItem[] }>()
 const order = shallowRef<readonly HomeDemoItem[]>(demos)
@@ -9,9 +9,9 @@ const picked = ref(0)
 const current = computed(() => order.value[picked.value])
 const stageId = useId()
 
-// Hydrate the cached page before choosing a fresh order for this visit.
+// Keep the server-rendered opening demo in slot 0 so hydration never swaps the hero LCP image.
 onMounted(() => {
-  order.value = shuffled(demos, Math.random)
+  order.value = shuffledAfterFirst(demos, Math.random)
 })
 
 function move(direction: -1 | 1): void {
