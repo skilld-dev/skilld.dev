@@ -15,7 +15,7 @@ describe('repository purpose job', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: { repository: null } })))
     try {
       sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'gone\',3)')
-      const ctx = { db: sqlite.db, env: { AI: { run } }, fail } as unknown as Parameters<typeof job.handle>[1]
+      const ctx = { db: sqlite.db, env: { AI: { gateway: () => ({ run }) }, OPENAI_API_KEY: 'sk-test' }, fail } as unknown as Parameters<typeof job.handle>[1]
       await job.handle({ owner: 'org', repo: 'gone' }, ctx)
       expect(fail).toHaveBeenCalledExactlyOnceWith('repo fetch 404')
       expect(run).not.toHaveBeenCalled()
@@ -31,7 +31,7 @@ describe('repository purpose job', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('Unavailable', { status: 503 })))
     try {
       sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'busy\',3)')
-      const ctx = { db: sqlite.db, env: { AI: { run } }, fail } as unknown as Parameters<typeof job.handle>[1]
+      const ctx = { db: sqlite.db, env: { AI: { gateway: () => ({ run }) }, OPENAI_API_KEY: 'sk-test' }, fail } as unknown as Parameters<typeof job.handle>[1]
       await expect(job.handle({ owner: 'org', repo: 'busy' }, ctx)).rejects.toThrow('Repository purpose source unavailable: 503')
       expect(fail).not.toHaveBeenCalled()
       expect(run).not.toHaveBeenCalled()

@@ -1,7 +1,8 @@
 import type { JobContext } from '#cf-jobs/server'
 import { z } from 'zod'
+import { createOpenAiDecisionsClient } from '#shared/server/ai-gateway'
 import { resolveGithubBindings } from '../../../layers/registry/server/utils/github-client'
-import { REPOSITORY_PURPOSE_MODEL, repositoryPurposeQuestions } from '../../../layers/registry/server/utils/repository-purpose'
+import { repositoryPurposeDecisionRequest } from '../../../layers/registry/server/utils/repository-purpose'
 import { readRepositoryPurposeEvidence, refreshRepositoryPurpose } from '../../../layers/registry/server/utils/repository-purpose-effect'
 
 export default defineJob({
@@ -13,13 +14,15 @@ export default defineJob({
   tries: 5,
   backoff: [60, 300, 900, 3600],
   async handle(input, ctx: JobContext<Cloudflare.Env, D1Database, Console>) {
-    if (!ctx.env.AI)
-      throw new Error('Repository purpose AI binding is missing.')
+    const apiKey = ctx.env.OPENAI_API_KEY
+    if (!apiKey)
+      throw new Error('Repository purpose OPENAI_API_KEY is missing.')
+    const decide = createOpenAiDecisionsClient({ ai: ctx.env.AI, apiKey })
     const bindings = resolveGithubBindings(ctx.env)
     const result = await refreshRepositoryPurpose({
       db: ctx.db,
       readEvidence: (identity, repositoryId) => readRepositoryPurposeEvidence(identity, bindings, repositoryId),
-      judge: state => ctx.env.AI.run(REPOSITORY_PURPOSE_MODEL, { state, questions: repositoryPurposeQuestions }),
+      judge: state => decide(repositoryPurposeDecisionRequest(state)),
     }, input, Math.floor(Date.now() / 1000))
     if (result._tag === 'source_missing') {
       await ctx.fail(`repo fetch ${result.status}`)
