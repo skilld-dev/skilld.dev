@@ -6,9 +6,9 @@ import type { GithubObjectCache, GithubReadFailure, PublicGithubSourceClient } f
 import { createWideEvent } from '@harlan-zw/nuxt-wide-events/standalone'
 import { z } from 'zod'
 import { emitOperationalEvent } from '#server/utils/operational-event'
+import { ANTHROPIC_HAIKU_MODEL, createAnthropicChatModel } from '#shared/server/ai-gateway'
 import { createGithubCredential, isolateInstallationTokenCache } from '#shared/server/github-app-credential'
 import { createArtifactSigner } from './attestation'
-import { BEHAVIOR_REVIEW_MODEL } from './behavior-review'
 import { BEHAVIOR_REVIEW_TIMEOUT_MS, createBehaviorReviewer } from './behavior-reviewer'
 import { failResolution, processArtifactBuild } from './build'
 import {
@@ -232,7 +232,9 @@ export function createArtifactBuildDependencies(env: Cloudflare.Env): ArtifactBu
     now: () => Math.floor(Date.now() / 1000),
     reviewBehaviors: createBehaviorReviewer({
       db: env.DB,
-      model: env.AI ? request => (env.AI as unknown as ModelBinding).run(BEHAVIOR_REVIEW_MODEL, request) : null,
+      model: env.ANTHROPIC_API_KEY
+        ? createAnthropicChatModel({ ai: env.AI, apiKey: env.ANTHROPIC_API_KEY, model: ANTHROPIC_HAIKU_MODEL })
+        : null,
       nonce: () => crypto.randomUUID().slice(0, 8),
       clock: () => Date.now(),
       timeoutMs: BEHAVIOR_REVIEW_TIMEOUT_MS,
@@ -240,11 +242,6 @@ export function createArtifactBuildDependencies(env: Cloudflare.Env): ArtifactBu
     }),
     ...privateDependencies,
   }
-}
-
-/** The Workers AI binding, as a partner model takes a Chat Completions body. */
-interface ModelBinding {
-  run: (model: string, body: unknown) => Promise<unknown>
 }
 
 /**

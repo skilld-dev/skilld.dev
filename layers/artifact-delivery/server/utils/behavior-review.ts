@@ -31,10 +31,9 @@ import { BEHAVIOR_REVIEW_CHECK_NAME, BEHAVIOR_REVIEW_CHECK_VERSION } from './che
 import { canonicalJson } from './encoding'
 
 /**
- * OpenAI GPT-6 Luna, brokered through the Workers AI binding. It bills against
- * the account's AI Gateway credits, not the Workers AI allowance.
+ * Claude Haiku 5.5, routed through Cloudflare AI Gateway with `ANTHROPIC_API_KEY`.
  */
-export const BEHAVIOR_REVIEW_MODEL = 'openai/gpt-6-luna'
+export const BEHAVIOR_REVIEW_MODEL = 'anthropic/claude-haiku-5-5'
 
 /** Bump when the prompt, the request, or the parser changes, so stored reviews expire. */
 export const BEHAVIOR_REVIEW_PROMPT_VERSION = 1
@@ -693,7 +692,7 @@ export function behaviorReviewCheck(outcome: BehaviorReviewOutcome): CheckResult
   }
 }
 
-/** The micro-dollars one review costs: GPT-6 Luna list prices on 2026-10-06. */
+/** The micro-dollars one review costs: Claude Haiku 5.5 list prices (<=100K input). */
 const PRICE_MICROS = { input: 0.1, cachedInput: 0.01, output: 0.5 } as const
 
 export function behaviorReviewCostMicros(usage: ReviewUsage): number {
