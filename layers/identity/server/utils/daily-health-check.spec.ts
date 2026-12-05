@@ -512,9 +512,17 @@ describe('buildDailyHealthCheck', () => {
         'gone-owner', 'gone-repo', 'eligible', 'Reviewed purpose', 'test',
         ${nowSec - 901}
       );
+      -- Re-verifying a repository that broke days ago refreshes skills.last_synced_at
+      -- so integrity does not flag it stale, but it is not a new 24h sync failure.
+      INSERT INTO repos VALUES ('old-dead', 'repo', ${nowSec - 7 * 86_400});
+      INSERT INTO skills VALUES ('old-dead', 'repo', 'old-skill', ${nowSec - 14 * 86_400}, 'repo_missing', ${nowSec - 60});
+      INSERT INTO repos VALUES ('fresh-dead', 'repo', ${nowSec - 60});
+      INSERT INTO skills VALUES ('fresh-dead', 'repo', 'fresh-skill', ${nowSec - 14 * 86_400}, 'repo_missing', ${nowSec - 60});
+      INSERT INTO skills VALUES ('owner', 'repo', 'dropped-path', ${nowSec - 14 * 86_400}, 'path_missing', ${nowSec - 60});
     `)
     const uncertain = await buildDailyHealthCheck(db, { now, fetcher, workerVersion: 'version-1' })
     expect(uncertain.activity.digestsFailed24h).toBe(1)
+    expect(uncertain.pipeline.skillSyncFailures24h).toBe(2)
     expect(uncertain.pipeline.discoveryCandidatesExhausted).toBe(1)
     expect(uncertain.pipeline.leaderboardApprovalsStuck).toBe(1)
     expect(uncertain.pipeline.leaderboardApprovalDetails).toEqual([

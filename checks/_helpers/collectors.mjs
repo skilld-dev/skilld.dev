@@ -178,10 +178,13 @@ export function collectD1(context) {
     // with the count so the number and the rows can never disagree.
     const impactedBrokenReposGuarded = has('repos') && has('skills') && has('user_starred_repos') && has('skill_subscriptions') && has('collection_skills_v2')
     const impactedBrokenReposWhere = `r.broken_since >= ${sinceSec} AND (EXISTS (SELECT 1 FROM skills s WHERE s.owner = r.owner AND s.repo = r.repo) OR EXISTS (SELECT 1 FROM user_starred_repos usr WHERE usr.owner = r.owner AND usr.repo = r.repo) OR EXISTS (SELECT 1 FROM skill_subscriptions sub WHERE sub.owner = r.owner AND sub.repo = r.repo) OR EXISTS (SELECT 1 FROM collection_skills_v2 cs WHERE cs.owner = r.owner AND cs.repo = r.repo))`
+    const skillSyncFailuresFrom = has('repos')
+      ? `FROM skills s LEFT JOIN repos r ON r.owner = s.owner AND r.repo = s.repo WHERE s.sync_status IS NOT NULL AND s.sync_status != 'ok' AND s.last_synced_at >= ${sinceSec} AND NOT (s.sync_status = 'repo_missing' AND r.broken_since IS NOT NULL AND r.broken_since < ${sinceSec})`
+      : `FROM skills s WHERE s.sync_status IS NOT NULL AND s.sync_status != 'ok' AND s.last_synced_at >= ${sinceSec}`
     const pipelineParts = [
       has('repos') ? `(SELECT COUNT(*) FROM repos WHERE broken_since >= ${sinceSec}) AS newly_broken_repos_total` : 'NULL AS newly_broken_repos_total',
       impactedBrokenReposGuarded ? `(SELECT COUNT(*) FROM repos r WHERE ${impactedBrokenReposWhere}) AS newly_broken_repos_impacted` : 'NULL AS newly_broken_repos_impacted',
-      has('skills') ? `(SELECT COUNT(*) FROM skills WHERE sync_status IS NOT NULL AND sync_status != 'ok' AND last_synced_at >= ${sinceSec}) AS skill_sync_failures` : 'NULL AS skill_sync_failures',
+      has('skills') ? `(SELECT COUNT(*) ${skillSyncFailuresFrom}) AS skill_sync_failures` : 'NULL AS skill_sync_failures',
       has('skill_dirty') ? `(SELECT COUNT(*) FROM skill_dirty WHERE queued_at < ${Math.floor(now.getTime() / 1000) - 3600}) AS stale_dirty_skills` : 'NULL AS stale_dirty_skills',
       // `ai_batches` covers the Anthropic batch pipeline only, and embeddings never
       // touch it, so these three read 0 while `HAIKU_GENERATION_PAUSED` holds. The
@@ -285,7 +288,7 @@ export function collectD1(context) {
     // identities behind the count are archived too, with the same filter so the
     // number and the rows can never disagree.
     const skillSyncFailures = has('skills')
-      ? (await d1Query(`SELECT owner, repo, name FROM skills WHERE sync_status IS NOT NULL AND sync_status != 'ok' AND last_synced_at >= ${sinceSec} ORDER BY last_synced_at DESC`))
+      ? (await d1Query(`SELECT s.owner, s.repo, s.name ${skillSyncFailuresFrom} ORDER BY s.last_synced_at DESC`))
       : null
     const syncJobs = has('sync_jobs')
       ? (await d1Query(`SELECT name, cron, stale_after_seconds, last_run_at, last_status, last_error FROM sync_jobs WHERE enabled = 1 AND name != 'daily-health-check' ORDER BY name`))
