@@ -39,6 +39,7 @@ ARTIFACT_TRUSTED_ROOT_JSON=
 # every signing key the site accepts. skilld CLI 3.7.0 and later read these.
 ARTIFACT_TRUSTED_ROOTS_JSON=
 ANTHROPIC_API_KEY=
+OPENAI_API_KEY=
 VOYAGE_API_KEY=
 X_BEARER_KEY=
 # Bluesky discovery. Optional: search works unauthenticated, but the public
