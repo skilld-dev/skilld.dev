@@ -7,6 +7,7 @@ import { prepareJob } from '#cf-jobs/app'
 import { emitOperationalEvent } from '#server/utils/operational-event'
 import { observedSchedulePolicy } from '#shared/schedule-policy'
 import { hasRecentAiGatewayCreditFailure } from '../utils/ai-gateway-credits'
+import { resolveRepositoryPurposeModelId } from '../utils/repository-purpose'
 import { listRepositoryPurposeCandidates } from '../utils/repository-purpose-effect'
 
 export default defineScheduledTask({
@@ -29,7 +30,7 @@ export default defineScheduledTask({
         })
         return { result: { queued: 0, batchId: null, paused: 'ai-gateway-credits' } }
       }
-      const candidates = await listRepositoryPurposeCandidates(env.DB, now)
+      const candidates = await listRepositoryPurposeCandidates(env.DB, now, resolveRepositoryPurposeModelId(env))
       const jobs = await Promise.all(candidates.map(input => prepareJob({ name: 'registry/repository-purpose', payload: input })))
       const batch = jobs.length > 0
         ? await createRegistryJobsRuntime(env as Cloudflare.Env & Record<string, unknown>)

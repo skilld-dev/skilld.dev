@@ -1,7 +1,7 @@
 import type { SqliteD1 } from './helpers/d1-sqlite'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
-import { classifyRepositoryPurpose, REPOSITORY_PURPOSE_REFRESH_SECONDS } from '../../layers/registry/server/utils/repository-purpose'
+import { classifyRepositoryPurpose, REPOSITORY_PURPOSE_FALLBACK_MODEL, REPOSITORY_PURPOSE_MODEL, REPOSITORY_PURPOSE_REFRESH_SECONDS } from '../../layers/registry/server/utils/repository-purpose'
 import { checkRepositoryPurposeAdmission, listRepositoryPurposeCandidates, persistRepositoryPurpose, refreshRepositoryPurpose } from '../../layers/registry/server/utils/repository-purpose-effect'
 import { allMigrations, createSqliteD1 } from './helpers/d1-sqlite'
 
@@ -196,6 +196,33 @@ describe('purpose records', () => {
       expect(judgeMock).toHaveBeenCalledTimes(3)
       await refreshRepositoryPurpose(deps, evidence, 1003 + REPOSITORY_PURPOSE_REFRESH_SECONDS)
       expect(judgeMock).toHaveBeenCalledTimes(4)
+    }
+    finally { sqlite.close() }
+  })
+
+  it('reuses fallback Claude findings until the active model switches to OpenAI', async () => {
+    const sqlite = createSqliteD1(allMigrations())
+    const judgeMock = vi.fn(async () => ({ ...await judge(), model: 'claude-haiku-5-5' }))
+    try {
+      sqlite.raw.exec(`INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','directory',3)`)
+      const first = await refreshRepositoryPurpose({
+        db: sqlite.db,
+        readEvidence: async () => evidence,
+        judge: judgeMock,
+        modelId: REPOSITORY_PURPOSE_FALLBACK_MODEL,
+      }, evidence, 1000)
+      expect(first).toMatchObject({ _tag: 'classified', model: 'claude-haiku-5-5' })
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 1001, REPOSITORY_PURPOSE_FALLBACK_MODEL)).toEqual([])
+      expect(await refreshRepositoryPurpose({
+        db: sqlite.db,
+        readEvidence: async () => evidence,
+        judge: judgeMock,
+        modelId: REPOSITORY_PURPOSE_FALLBACK_MODEL,
+      }, evidence, 1001)).toEqual(first)
+      expect(judgeMock).toHaveBeenCalledTimes(1)
+
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 1001, REPOSITORY_PURPOSE_MODEL))
+        .toEqual([{ owner: 'org', repo: 'directory' }])
     }
     finally { sqlite.close() }
   })
