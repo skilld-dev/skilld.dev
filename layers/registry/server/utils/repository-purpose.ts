@@ -1,10 +1,22 @@
-import type { OpenAiDecisionRequest } from '#shared/server/ai-gateway'
+import type { ChatCompletionsLikeRequest, GatewayTransportDeps, OpenAiDecisionRequest } from '#shared/server/ai-gateway'
 import { z } from 'zod'
-import { OPENAI_DECISION_MODEL } from '#shared/server/ai-gateway'
+import {
+  ANTHROPIC_HAIKU_MODEL,
+  createAnthropicChatModel,
+  createOpenAiDecisionsClient,
+  OPENAI_DECISION_MODEL,
+} from '#shared/server/ai-gateway'
 
 export const REPOSITORY_PURPOSE_PROMPT_VERSION = '2026-10-09-v1'
 export const REPOSITORY_PURPOSE_MODEL = `openai/${OPENAI_DECISION_MODEL}`
+export const REPOSITORY_PURPOSE_FALLBACK_MODEL = `anthropic/${ANTHROPIC_HAIKU_MODEL}`
 export const REPOSITORY_PURPOSE_REFRESH_SECONDS = 7 * 86400
+
+export function resolveRepositoryPurposeModelId(env: { OPENAI_API_KEY?: string }): string {
+  return env.OPENAI_API_KEY?.trim()
+    ? REPOSITORY_PURPOSE_MODEL
+    : REPOSITORY_PURPOSE_FALLBACK_MODEL
+}
 
 const purposes = ['skill-pack', 'software', 'directory', 'mirror', 'uncertain'] as const
 export type RepositoryPurpose = typeof purposes[number]
@@ -48,7 +60,124 @@ export function repositoryPurposeDecisionRequest(evidence: RepositoryPurposeEvid
   }
 }
 
+const ANTHROPIC_PURPOSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    choice: { type: 'string', enum: [...purposes] },
+    probabilities: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        'skill-pack': { type: 'number' },
+        'software': { type: 'number' },
+        'directory': { type: 'number' },
+        'mirror': { type: 'number' },
+        'uncertain': { type: 'number' },
+      },
+      required: [...purposes],
+    },
+  },
+  required: ['choice', 'probabilities'],
+} as const
+
+export function repositoryPurposeAnthropicRequest(evidence: RepositoryPurposeEvidence): ChatCompletionsLikeRequest {
+  const choices = purposes.map(value => `- ${value}: ${reasons[value]}`).join('\n')
+  return {
+    messages: [
+      {
+        role: 'system',
+        content: `${REPOSITORY_PURPOSE_INSTRUCTIONS}\n\nChoices:\n${choices}\n\nReturn JSON with "choice" and calibrated "probabilities" for all five choices summing to 1.0.`,
+      },
+      {
+        role: 'user',
+        content: JSON.stringify(evidence),
+      },
+    ],
+    response_format: {
+      type: 'json_schema',
+      json_schema: {
+        name: 'repository_purpose_answer',
+        strict: true,
+        schema: ANTHROPIC_PURPOSE_SCHEMA,
+      },
+    },
+    max_completion_tokens: 256,
+  }
+}
+
 const probability = z.number().min(0).max(1)
+
+const anthropicPurposeReplySchema = z.object({
+  choice: z.enum(purposes),
+  probabilities: z.object({
+    'skill-pack': probability,
+    'software': probability,
+    'directory': probability,
+    'mirror': probability,
+    'uncertain': probability,
+  }),
+})
+
+export function parseRepositoryPurposeAnthropicReply(
+  reply: unknown,
+  model: string = ANTHROPIC_HAIKU_MODEL,
+): unknown {
+  if (typeof reply !== 'object' || reply === null)
+    return null
+  const content = (reply as { choices?: Array<{ message?: { content?: unknown } }> }).choices?.[0]?.message?.content
+  if (typeof content !== 'string')
+    return null
+  let parsedJson: unknown
+  try {
+    parsedJson = JSON.parse(content)
+  }
+  catch {
+    return null
+  }
+  const parsed = anthropicPurposeReplySchema.safeParse(parsedJson)
+  if (!parsed.success)
+    return null
+  const { choice, probabilities } = parsed.data
+  return {
+    model,
+    answers: [{
+      name: 'purpose',
+      type: 'choice',
+      choice,
+      confidence: probabilities[choice],
+      probabilities: purposes.map(value => ({ value, probability: probabilities[value] })),
+    }],
+  }
+}
+
+export interface RepositoryPurposeRuntime {
+  modelId: string
+  judge: (state: RepositoryPurposeEvidence) => Promise<unknown>
+}
+
+export function createRepositoryPurposeJudge(
+  deps: GatewayTransportDeps & { openAiApiKey?: string, anthropicApiKey?: string },
+): RepositoryPurposeRuntime {
+  const openAiKey = deps.openAiApiKey?.trim()
+  if (openAiKey) {
+    const decide = createOpenAiDecisionsClient({ ai: deps.ai, fetch: deps.fetch, gatewayId: deps.gatewayId, apiKey: openAiKey })
+    return {
+      modelId: REPOSITORY_PURPOSE_MODEL,
+      judge: state => decide(repositoryPurposeDecisionRequest(state)),
+    }
+  }
+  const anthropicKey = deps.anthropicApiKey?.trim()
+  if (anthropicKey) {
+    const chat = createAnthropicChatModel({ ai: deps.ai, fetch: deps.fetch, gatewayId: deps.gatewayId, apiKey: anthropicKey })
+    return {
+      modelId: REPOSITORY_PURPOSE_FALLBACK_MODEL,
+      judge: async state => parseRepositoryPurposeAnthropicReply(await chat(repositoryPurposeAnthropicRequest(state))),
+    }
+  }
+  throw new Error('Repository purpose OPENAI_API_KEY and ANTHROPIC_API_KEY are missing.')
+}
+
 const decisionAnswerSchema = z.object({
   name: z.literal('purpose'),
   type: z.literal('choice'),
@@ -62,7 +191,7 @@ const decisionAnswerSchema = z.object({
 
 const decisionsResponseSchema = z.object({
   model: z.string().min(1).max(100).optional(),
-  answers: z.array(decisionAnswerSchema).min(1),
+  answers: z.array(decisionAnswerSchema).length(1),
 })
 
 export interface RepositoryPurposeFinding {
