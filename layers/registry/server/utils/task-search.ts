@@ -16,10 +16,9 @@
  */
 
 /**
- * OpenAI GPT-6 Luna, brokered through the Workers AI binding. It bills against
- * the account's AI Gateway credits, not the Workers AI allowance.
+ * Claude Haiku 5.5, routed through Cloudflare AI Gateway with `ANTHROPIC_API_KEY`.
  */
-export const TASK_SEARCH_MODEL = 'openai/gpt-6-luna'
+export const TASK_SEARCH_MODEL = 'anthropic/claude-haiku-5-5'
 
 /** Bump when the prompt, the tool, or the parser changes, so cached answers expire. */
 export const TASK_SEARCH_PROMPT_VERSION = 1
@@ -41,9 +40,8 @@ const MAX_DESCRIPTION_CHARS = 280
 const MAX_COMPLETION_TOKENS = 800
 
 /**
- * Micro-dollars per token: GPT-6 Luna list prices on 2026-10-06, $0.10 per
- * million input, $0.01 cached, $0.50 output. AI Gateway adds 5% when credits
- * are bought, which this does not count.
+ * Micro-dollars per token: Claude Haiku 5.5 list prices (<=100K input),
+ * $0.10 per million input, $0.01 cached read, $0.50 output.
  */
 const PRICE_MICROS = { input: 0.1, cachedInput: 0.01, output: 0.5 } as const
 

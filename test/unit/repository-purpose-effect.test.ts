@@ -9,12 +9,22 @@ const sourceCommit = 'a'.repeat(40)
 const evidence = { owner: 'org', repo: 'directory', sourceCommit, description: 'A directory of software resources', readme: { path: 'README.md', content: 'Links to tools.' }, treeComplete: true, fileCount: 50, skillCount: 3, paths: ['README.md'], skills: [] }
 const evidenceFixture = evidence
 function judge() {
-  return Promise.resolve({ model: 'jev-1.13.0', answers: { purpose: {
-    type: 'choice',
-    choice: 'directory',
-    confidence: 0.99,
-    probabilities: { 'directory': 0.99, 'uncertain': 0.01, 'software': 0, 'skill-pack': 0, 'mirror': 0 },
-  } } })
+  return Promise.resolve({
+    model: 'gpt-6-luna',
+    answers: [{
+      name: 'purpose',
+      type: 'choice',
+      choice: 'directory',
+      confidence: 0.99,
+      probabilities: [
+        { value: 'directory', probability: 0.99 },
+        { value: 'uncertain', probability: 0.01 },
+        { value: 'software', probability: 0 },
+        { value: 'skill-pack', probability: 0 },
+        { value: 'mirror', probability: 0 },
+      ],
+    }],
+  })
 }
 
 describe('purpose records', () => {
@@ -177,7 +187,7 @@ describe('purpose records', () => {
       expect(await refreshRepositoryPurpose(deps, evidence, 1001)).toEqual(first)
       expect(judgeMock).toHaveBeenCalledTimes(1)
       expect(sqlite.raw.prepare('SELECT source_commit,model,prompt_version,evidence FROM repository_purpose').get())
-        .toMatchObject({ source_commit: sourceCommit, model: 'jev-1.13.0', evidence: JSON.stringify(evidence) })
+        .toMatchObject({ source_commit: sourceCommit, model: 'gpt-6-luna', evidence: JSON.stringify(evidence) })
 
       await refreshRepositoryPurpose({ ...deps, readEvidence: async () => ({ ...evidence, sourceCommit: 'b'.repeat(length) }) }, evidence, 1002)
       expect(judgeMock).toHaveBeenCalledTimes(2)

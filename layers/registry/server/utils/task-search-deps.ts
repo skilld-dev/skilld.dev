@@ -1,17 +1,13 @@
 import type { H3Event } from 'h3'
 import type { Platform } from '#shared/server/platform'
-import type { TaskSearchRequest, TaskSearchSkill } from './task-search'
+import type { TaskSearchSkill } from './task-search'
 import type { TaskSearchReport, TaskSearchShellDeps } from './task-search-run'
 import { getHeader } from 'h3'
+import { ANTHROPIC_HAIKU_MODEL, createAnthropicChatModel } from '#shared/server/ai-gateway'
 import { runAfterResponse } from './after-response'
 import { sha256Hex } from './skill-box-search'
 import { querySkills, registrySkillKey } from './skills-registry'
-import { TASK_SEARCH_MODEL, TASK_SEARCH_RESULTS_PER_QUERY } from './task-search'
-
-/** The Workers AI binding, as it takes an `openai/*` Chat Completions request. */
-interface ModelBinding {
-  run: (model: string, input: TaskSearchRequest) => Promise<unknown>
-}
+import { TASK_SEARCH_RESULTS_PER_QUERY } from './task-search'
 
 interface TaskSearchConfig {
   enabled?: unknown
@@ -72,12 +68,12 @@ function emitReport(report: TaskSearchReport): void {
 export function taskSearchDeps(event: H3Event, platform: Platform): TaskSearchShellDeps {
   const config = (useRuntimeConfig().taskSearch ?? {}) as TaskSearchConfig
   const limiter = platform.env.TASK_SEARCH_RATE_LIMIT
-  const ai = platform.ai as unknown as ModelBinding | undefined
+  const apiKey = platform.env.ANTHROPIC_API_KEY
   const budget = Number(config.dailyBudgetMicros)
   return {
     enabled: config.enabled !== false && config.enabled !== 'false',
     dailyBudgetMicros: Number.isFinite(budget) && budget >= 0 ? budget : 0,
-    model: ai ? request => ai.run(TASK_SEARCH_MODEL, request) : undefined,
+    model: apiKey ? createAnthropicChatModel({ ai: platform.ai, apiKey, model: ANTHROPIC_HAIKU_MODEL }) : undefined,
     search: async (query): Promise<TaskSearchSkill[]> => {
       const { items } = await querySkills(event, { search: query, limit: TASK_SEARCH_RESULTS_PER_QUERY, page: 1 })
       return items.map(skill => ({ ref: registrySkillKey(skill), description: skill.description, stars: skill.stars }))

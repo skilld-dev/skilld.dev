@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { classifyRepositoryPurpose, decideRepositoryPurposeAdmission, repositoryPurposeEvidenceSchema } from '../../layers/registry/server/utils/repository-purpose'
+import { classifyRepositoryPurpose, decideRepositoryPurposeAdmission, repositoryPurposeDecisionRequest, repositoryPurposeEvidenceSchema } from '../../layers/registry/server/utils/repository-purpose'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -17,15 +17,22 @@ const evidence = {
 }
 
 function answer(purpose = 'directory', probability = 0.99) {
-  return { model: 'jev-1.13.0', answers: {
-    purpose: { type: 'choice', choice: purpose, confidence: probability, probabilities: {
-      'skill-pack': purpose === 'skill-pack' ? probability : 0,
-      'software': purpose === 'software' ? probability : 0,
-      'directory': purpose === 'directory' ? probability : 0,
-      'mirror': purpose === 'mirror' ? probability : 0,
-      'uncertain': purpose === 'uncertain' ? probability : 1 - probability,
-    } },
-  } }
+  return {
+    model: 'gpt-6-luna',
+    answers: [{
+      name: 'purpose',
+      type: 'choice',
+      choice: purpose,
+      confidence: probability,
+      probabilities: [
+        { value: 'skill-pack', probability: purpose === 'skill-pack' ? probability : 0 },
+        { value: 'software', probability: purpose === 'software' ? probability : 0 },
+        { value: 'directory', probability: purpose === 'directory' ? probability : 0 },
+        { value: 'mirror', probability: purpose === 'mirror' ? probability : 0 },
+        { value: 'uncertain', probability: purpose === 'uncertain' ? probability : 1 - probability },
+      ],
+    }],
+  }
 }
 
 describe('repository purpose', () => {
@@ -38,19 +45,25 @@ describe('repository purpose', () => {
     expect(repositoryPurposeEvidenceSchema.safeParse({ ...evidence, sourceCommit }).success).toBe(false)
   })
 
-  it('reads a completed Workers AI binding result', async () => {
-    const result = await classifyRepositoryPurpose(evidence, async () => ({ state: 'Completed', result: answer() }))
-    expect(result).toMatchObject({ _tag: 'classified', purpose: 'directory', model: 'jev-1.13.0' })
-  })
-
-  it('rejects an incomplete Workers AI binding result', async () => {
-    expect(await classifyRepositoryPurpose(evidence, async () => ({ state: 'Pending', result: answer() })))
-      .toEqual({ _tag: 'rejected', reason: 'invalid_answer' })
+  it('builds an OpenAI Decisions API request with all five purpose choices', () => {
+    const req = repositoryPurposeDecisionRequest(evidence)
+    expect(req.model).toBe('gpt-6-luna')
+    expect(JSON.parse(req.input)).toEqual(evidence)
+    expect(req.questions).toHaveLength(1)
+    expect(req.questions[0]?.name).toBe('purpose')
+    expect(req.questions[0]?.type).toBe('choice')
+    expect(req.questions[0]?.choices.map(choice => choice.value)).toEqual(['skill-pack', 'software', 'directory', 'mirror', 'uncertain'])
   })
 
   it('identifies a directory with only three incidental Skills', async () => {
     const result = await classifyRepositoryPurpose(evidence, async () => answer())
-    expect(result).toMatchObject({ _tag: 'classified', purpose: 'directory', probability: 0.99, model: 'jev-1.13.0', sourceCommit: evidence.sourceCommit })
+    expect(result).toMatchObject({ _tag: 'classified', purpose: 'directory', probability: 0.99, model: 'gpt-6-luna', sourceCommit: evidence.sourceCommit })
+  })
+
+  it('defaults the recorded model name when the Decisions reply omits model', async () => {
+    const { model: _omitted, ...withoutModel } = answer()
+    const result = await classifyRepositoryPurpose(evidence, async () => withoutModel)
+    expect(result).toMatchObject({ _tag: 'classified', purpose: 'directory', model: 'gpt-6-luna' })
   })
 
   it.each(['software', 'skill-pack', 'mirror'] as const)('keeps %s separate from directory volume', async (purpose) => {
@@ -70,9 +83,23 @@ describe('repository purpose', () => {
     expect(judge).not.toHaveBeenCalled()
   })
 
-  it('rejects an invalid provider answer', async () => {
-    expect(await classifyRepositoryPurpose(evidence, async () => ({ model: 'jev', answers: { purpose: { choice: 'directory' } } })))
+  it('rejects an invalid provider answer or duplicate probabilities', async () => {
+    expect(await classifyRepositoryPurpose(evidence, async () => ({ answers: [{ name: 'purpose', choice: 'directory' }] })))
       .toMatchObject({ _tag: 'rejected', reason: 'invalid_answer' })
+    expect(await classifyRepositoryPurpose(evidence, async () => ({
+      answers: [{
+        name: 'purpose',
+        type: 'choice',
+        choice: 'directory',
+        probabilities: [
+          { value: 'directory', probability: 0.99 },
+          { value: 'directory', probability: 0.01 },
+          { value: 'software', probability: 0 },
+          { value: 'mirror', probability: 0 },
+          { value: 'uncertain', probability: 0 },
+        ],
+      }],
+    }))).toMatchObject({ _tag: 'rejected', reason: 'invalid_answer' })
   })
 
   it('propagates provider failures so the queue can retry', async () => {
