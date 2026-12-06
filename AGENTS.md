@@ -41,9 +41,8 @@ New Markdown at the repository root is an error. Identity and filters only.
 - **Handlers read bindings from `event.context.platform`, never from
   `event.context.cloudflare.env`.** `server/plugins/platform.ts` mounts it with `db`, `ai`,
   `github`, and `requestId`.
-- **An internal API route is `defineApiHandler({ schema, policy, handler, presenter })`.**
-  Response shape belongs in a presenter, input in a zod schema, authorization in policy atoms.
-  Never inline in the handler.
+- Follow the [internal API handler contract](docs/arch/README.md) for schemas, policy atoms, handlers, and presenters.
+
 - **A `/api/v1` route in the contract is `defineApiOperation({ operation, handler })`** from
   `#shared/server/operation`. Its descriptor lives in the public CLI repository at
   `packages/sdk/src/contract`. Its route file sits at the operation's own path.
@@ -76,9 +75,8 @@ New Markdown at the repository root is an error. Identity and filters only.
   Under ADR-0007, Rust tests read its generated OpenAPI file and decode every example.
 - The skilld CLI and `@skilld/harness` are separate repositories. `skilld-dev/skilld/GLOSSARY.md`
   wins for CLI commands, protocol types, and source status values.
-- The push-only grammar check (`pnpm cli:grammar`) blocks deployment until the npm `latest`
-  release supports every command this site prints. Printing a command the released CLI lacks
-  fails the deploy, not the page.
+- Check public commands against the published CLI. The [grammar job](.github/workflows/test.yml) runs on pushes to `main` and reports drift.
+
 - The skilld Skill comes from `skills/skilld` in `skilld-dev/skilld`. `.skills/skilld.json` pins
   its commit, and `.skills/skilld` is the synced copy that Claude Code, Codex, and opencode load.
   Never edit the copy. To update it, change the pinned commit and run `pnpm sync:skills`.

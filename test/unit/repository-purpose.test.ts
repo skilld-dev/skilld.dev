@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { classifyRepositoryPurpose, decideRepositoryPurposeAdmission } from '../../layers/registry/server/utils/repository-purpose'
+import {
+  classifyRepositoryPurpose,
+  createRepositoryPurposeJudge,
+  decideRepositoryPurposeAdmission,
+  parseRepositoryPurposeAnthropicReply,
+  REPOSITORY_PURPOSE_FALLBACK_MODEL,
+  REPOSITORY_PURPOSE_MODEL,
+  repositoryPurposeAnthropicRequest,
+  repositoryPurposeDecisionRequest,
+  resolveRepositoryPurposeModelId,
+} from '../../layers/registry/server/utils/repository-purpose'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -17,31 +27,44 @@ const evidence = {
 }
 
 function answer(purpose = 'directory', probability = 0.99) {
-  return { model: 'jev-1.13.0', answers: {
-    purpose: { type: 'choice', choice: purpose, confidence: probability, probabilities: {
-      'skill-pack': purpose === 'skill-pack' ? probability : 0,
-      'software': purpose === 'software' ? probability : 0,
-      'directory': purpose === 'directory' ? probability : 0,
-      'mirror': purpose === 'mirror' ? probability : 0,
-      'uncertain': purpose === 'uncertain' ? probability : 1 - probability,
-    } },
-  } }
+  return {
+    model: 'gpt-6-luna',
+    answers: [{
+      name: 'purpose',
+      type: 'choice',
+      choice: purpose,
+      confidence: probability,
+      probabilities: [
+        { value: 'skill-pack', probability: purpose === 'skill-pack' ? probability : 0 },
+        { value: 'software', probability: purpose === 'software' ? probability : 0 },
+        { value: 'directory', probability: purpose === 'directory' ? probability : 0 },
+        { value: 'mirror', probability: purpose === 'mirror' ? probability : 0 },
+        { value: 'uncertain', probability: purpose === 'uncertain' ? probability : 1 - probability },
+      ],
+    }],
+  }
 }
 
 describe('repository purpose', () => {
-  it('reads a completed Workers AI binding result', async () => {
-    const result = await classifyRepositoryPurpose(evidence, async () => ({ state: 'Completed', result: answer() }))
-    expect(result).toMatchObject({ _tag: 'classified', purpose: 'directory', model: 'jev-1.13.0' })
-  })
-
-  it('rejects an incomplete Workers AI binding result', async () => {
-    expect(await classifyRepositoryPurpose(evidence, async () => ({ state: 'Pending', result: answer() })))
-      .toEqual({ _tag: 'rejected', reason: 'invalid_answer' })
+  it('builds an OpenAI Decisions API request with all five purpose choices', () => {
+    const req = repositoryPurposeDecisionRequest(evidence)
+    expect(req.model).toBe('gpt-6-luna')
+    expect(JSON.parse(req.input)).toEqual(evidence)
+    expect(req.questions).toHaveLength(1)
+    expect(req.questions[0]?.name).toBe('purpose')
+    expect(req.questions[0]?.type).toBe('choice')
+    expect(req.questions[0]?.choices.map(choice => choice.value)).toEqual(['skill-pack', 'software', 'directory', 'mirror', 'uncertain'])
   })
 
   it('identifies a directory with only three incidental Skills', async () => {
     const result = await classifyRepositoryPurpose(evidence, async () => answer())
-    expect(result).toMatchObject({ _tag: 'classified', purpose: 'directory', probability: 0.99, model: 'jev-1.13.0', sourceCommit: evidence.sourceCommit })
+    expect(result).toMatchObject({ _tag: 'classified', purpose: 'directory', probability: 0.99, model: 'gpt-6-luna', sourceCommit: evidence.sourceCommit })
+  })
+
+  it('defaults the recorded model name when the Decisions reply omits model', async () => {
+    const { model: _omitted, ...withoutModel } = answer()
+    const result = await classifyRepositoryPurpose(evidence, async () => withoutModel)
+    expect(result).toMatchObject({ _tag: 'classified', purpose: 'directory', model: 'gpt-6-luna' })
   })
 
   it.each(['software', 'skill-pack', 'mirror'] as const)('keeps %s separate from directory volume', async (purpose) => {
@@ -61,9 +84,95 @@ describe('repository purpose', () => {
     expect(judge).not.toHaveBeenCalled()
   })
 
-  it('rejects an invalid provider answer', async () => {
-    expect(await classifyRepositoryPurpose(evidence, async () => ({ model: 'jev', answers: { purpose: { choice: 'directory' } } })))
+  it('rejects an invalid provider answer, duplicate probabilities, or conflicting answers', async () => {
+    expect(await classifyRepositoryPurpose(evidence, async () => ({ answers: [{ name: 'purpose', choice: 'directory' }] })))
       .toMatchObject({ _tag: 'rejected', reason: 'invalid_answer' })
+    expect(await classifyRepositoryPurpose(evidence, async () => ({
+      answers: [answer('directory').answers[0], answer('software').answers[0]],
+    }))).toMatchObject({ _tag: 'rejected', reason: 'invalid_answer' })
+    expect(await classifyRepositoryPurpose(evidence, async () => ({
+      answers: [{
+        name: 'purpose',
+        type: 'choice',
+        choice: 'directory',
+        probabilities: [
+          { value: 'directory', probability: 0.99 },
+          { value: 'directory', probability: 0.01 },
+          { value: 'software', probability: 0 },
+          { value: 'mirror', probability: 0 },
+          { value: 'uncertain', probability: 0 },
+        ],
+      }],
+    }))).toMatchObject({ _tag: 'rejected', reason: 'invalid_answer' })
+  })
+
+  it('selects OpenAI when OPENAI_API_KEY is set and falls back to Claude Haiku 5.5 otherwise', () => {
+    expect(resolveRepositoryPurposeModelId({ OPENAI_API_KEY: 'sk-openai' })).toBe(REPOSITORY_PURPOSE_MODEL)
+    expect(resolveRepositoryPurposeModelId({ OPENAI_API_KEY: '   ' })).toBe(REPOSITORY_PURPOSE_FALLBACK_MODEL)
+    expect(resolveRepositoryPurposeModelId({})).toBe(REPOSITORY_PURPOSE_FALLBACK_MODEL)
+  })
+
+  it('builds a strict Anthropic JSON schema request and parses its reply into a finding', async () => {
+    const req = repositoryPurposeAnthropicRequest(evidence)
+    expect(req.response_format?.type).toBe('json_schema')
+    expect(req.messages[1]).toEqual({ role: 'user', content: JSON.stringify(evidence) })
+
+    const parsed = parseRepositoryPurposeAnthropicReply({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            choice: 'directory',
+            probabilities: {
+              'skill-pack': 0.01,
+              'software': 0.01,
+              'directory': 0.96,
+              'mirror': 0.01,
+              'uncertain': 0.01,
+            },
+          }),
+        },
+      }],
+    })
+    const result = await classifyRepositoryPurpose(evidence, async () => parsed)
+    expect(result).toMatchObject({ _tag: 'classified', purpose: 'directory', probability: 0.96, model: 'claude-haiku-5-5' })
+    expect(parseRepositoryPurposeAnthropicReply({ choices: [{ message: { content: 'not-json' } }] })).toBeNull()
+  })
+
+  it('routes judge to OpenAI when both keys exist, falls back to Anthropic, and throws when neither exists', async () => {
+    const run = vi.fn(async (req: { provider: string }) => {
+      if (req.provider === 'openai')
+        return Response.json(answer('software', 0.95))
+      return Response.json({
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            choice: 'skill-pack',
+            probabilities: {
+              'skill-pack': 0.94,
+              'software': 0.03,
+              'directory': 0.01,
+              'mirror': 0.01,
+              'uncertain': 0.01,
+            },
+          }),
+        }],
+      })
+    })
+    const ai = { gateway: () => ({ run }) }
+
+    const openAiRuntime = createRepositoryPurposeJudge({ ai, openAiApiKey: 'sk-openai', anthropicApiKey: 'sk-ant' })
+    expect(openAiRuntime.modelId).toBe(REPOSITORY_PURPOSE_MODEL)
+    expect(await classifyRepositoryPurpose(evidence, openAiRuntime.judge))
+      .toMatchObject({ _tag: 'classified', purpose: 'software', model: 'gpt-6-luna' })
+    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'openai', endpoint: 'decisions' }))
+
+    const claudeRuntime = createRepositoryPurposeJudge({ ai, openAiApiKey: '', anthropicApiKey: 'sk-ant' })
+    expect(claudeRuntime.modelId).toBe(REPOSITORY_PURPOSE_FALLBACK_MODEL)
+    expect(await classifyRepositoryPurpose(evidence, claudeRuntime.judge))
+      .toMatchObject({ _tag: 'classified', purpose: 'skill-pack', model: 'claude-haiku-5-5' })
+    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'anthropic', endpoint: 'v1/messages' }))
+
+    expect(() => createRepositoryPurposeJudge({ ai })).toThrow('Repository purpose OPENAI_API_KEY and ANTHROPIC_API_KEY are missing.')
   })
 
   it('propagates provider failures so the queue can retry', async () => {

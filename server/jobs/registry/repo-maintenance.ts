@@ -13,7 +13,7 @@ import {
   githubSyncPermit,
   pauseGithubSync,
 } from '../../../layers/registry/server/utils/github-sync-control'
-import { REPOSITORY_PURPOSE_MODEL, repositoryPurposeQuestions } from '../../../layers/registry/server/utils/repository-purpose'
+import { createRepositoryPurposeJudge } from '../../../layers/registry/server/utils/repository-purpose'
 import { checkRepositoryPurposeAdmission, readRepositoryPurposeEvidence, refreshRepositoryPurpose } from '../../../layers/registry/server/utils/repository-purpose-effect'
 import {
   refreshRepoAssets,
@@ -312,12 +312,16 @@ export async function handleRegistryRepoJob(
       repo: payload.repo,
       ownerVerified,
     }, () => {
-      if (!ctx.env.AI)
-        throw new Error('Repository purpose AI binding is missing.')
+      const runtime = createRepositoryPurposeJudge({
+        ai: ctx.env.AI,
+        openAiApiKey: ctx.env.OPENAI_API_KEY,
+        anthropicApiKey: ctx.env.ANTHROPIC_API_KEY,
+      })
       return refreshRepositoryPurpose({
         db: ctx.db,
         readEvidence: (input, repositoryId) => readRepositoryPurposeEvidence(input, bindings, repositoryId),
-        judge: state => ctx.env.AI.run(REPOSITORY_PURPOSE_MODEL, { state, questions: repositoryPurposeQuestions }),
+        judge: runtime.judge,
+        modelId: runtime.modelId,
       }, payload, now)
     })
     if (purpose._tag === 'held') {

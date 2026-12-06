@@ -1,18 +1,28 @@
 import type { SqliteD1 } from './helpers/d1-sqlite'
 import { describe, expect, it, vi } from 'vitest'
-import { classifyRepositoryPurpose, REPOSITORY_PURPOSE_MODEL, REPOSITORY_PURPOSE_PROMPT_VERSION, REPOSITORY_PURPOSE_REFRESH_SECONDS } from '../../layers/registry/server/utils/repository-purpose'
+import { classifyRepositoryPurpose, REPOSITORY_PURPOSE_FALLBACK_MODEL, REPOSITORY_PURPOSE_MODEL, REPOSITORY_PURPOSE_PROMPT_VERSION, REPOSITORY_PURPOSE_REFRESH_SECONDS } from '../../layers/registry/server/utils/repository-purpose'
 import { checkRepositoryPurposeAdmission, listRepositoryPurposeCandidates, persistRepositoryPurpose, refreshRepositoryPurpose } from '../../layers/registry/server/utils/repository-purpose-effect'
 import { allMigrations, createSqliteD1 } from './helpers/d1-sqlite'
 
 const sourceCommit = 'a'.repeat(40)
 const evidence = { owner: 'org', repo: 'directory', sourceCommit, description: 'A directory of software resources', readme: { path: 'README.md', content: 'Links to tools.' }, treeComplete: true, fileCount: 50, skillCount: 3, paths: ['README.md'], skills: [] }
 function judge() {
-  return Promise.resolve({ model: 'jev-1.13.0', answers: { purpose: {
-    type: 'choice',
-    choice: 'directory',
-    confidence: 0.99,
-    probabilities: { 'directory': 0.99, 'uncertain': 0.01, 'software': 0, 'skill-pack': 0, 'mirror': 0 },
-  } } })
+  return Promise.resolve({
+    model: 'gpt-6-luna',
+    answers: [{
+      name: 'purpose',
+      type: 'choice',
+      choice: 'directory',
+      confidence: 0.99,
+      probabilities: [
+        { value: 'directory', probability: 0.99 },
+        { value: 'uncertain', probability: 0.01 },
+        { value: 'software', probability: 0 },
+        { value: 'skill-pack', probability: 0 },
+        { value: 'mirror', probability: 0 },
+      ],
+    }],
+  })
 }
 
 describe('purpose records', () => {
@@ -54,12 +64,12 @@ describe('purpose records', () => {
    * each day. The recorded rejection must outlast the one day failed_jobs
    * wait and lift when the source pushes new evidence.
    */
-  it('records a permanent gateway input rejection and stops scheduling its purpose', async () => {
+  it.each([REPOSITORY_PURPOSE_MODEL, REPOSITORY_PURPOSE_FALLBACK_MODEL])('records a permanent gateway input rejection for %s and stops scheduling its purpose', async (modelId) => {
     const sqlite = createSqliteD1(allMigrations())
     const judgeMock = vi.fn(() => {
       throw new Error('AiGatewayError: 7003: User Input Error')
     })
-    const deps = { db: sqlite.db, readEvidence: async () => evidence, judge: judgeMock }
+    const deps = { db: sqlite.db, readEvidence: async () => evidence, judge: judgeMock, modelId }
     try {
       sqlite.raw.exec(`
         INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','directory',3);
@@ -70,15 +80,20 @@ describe('purpose records', () => {
         .toEqual({ _tag: 'input_rejected', reason: 'ai gateway 7003: user input error' })
       expect(judgeMock).toHaveBeenCalledTimes(1)
       expect(sqlite.raw.prepare(`SELECT code,reason,prompt_version,model_id,failed_at FROM repository_purpose_input_errors WHERE owner='org' AND repo='directory'`).get())
-        .toEqual({ code: 7003, reason: 'ai gateway 7003: user input error', prompt_version: REPOSITORY_PURPOSE_PROMPT_VERSION, model_id: REPOSITORY_PURPOSE_MODEL, failed_at: 1000 })
+        .toEqual({ code: 7003, reason: 'ai gateway 7003: user input error', prompt_version: REPOSITORY_PURPOSE_PROMPT_VERSION, model_id: modelId, failed_at: 1000 })
       expect(sqlite.raw.prepare('SELECT broken_since FROM repos').get()).toEqual({ broken_since: null })
       expect(sqlite.raw.prepare('SELECT sync_status FROM skills').get()).toEqual({ sync_status: null })
-      expect(await listRepositoryPurposeCandidates(sqlite.db, 200000)).toEqual([])
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 200000, modelId)).toEqual([])
+      const otherModelId = modelId === REPOSITORY_PURPOSE_MODEL ? REPOSITORY_PURPOSE_FALLBACK_MODEL : REPOSITORY_PURPOSE_MODEL
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 200000, otherModelId)).toEqual([{ owner: 'org', repo: 'directory' }])
+      sqlite.raw.exec('UPDATE repository_purpose_input_errors SET prompt_version=\'old\'')
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 200000, modelId)).toEqual([{ owner: 'org', repo: 'directory' }])
+      sqlite.raw.prepare('UPDATE repository_purpose_input_errors SET prompt_version=?').run(REPOSITORY_PURPOSE_PROMPT_VERSION)
 
       // A push means new evidence, so the repository becomes a candidate
       // again, and a successful classification clears the rejection.
       sqlite.raw.exec('UPDATE repos SET pushed_at=2000')
-      expect(await listRepositoryPurposeCandidates(sqlite.db, 100000)).toEqual([{ owner: 'org', repo: 'directory' }])
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 100000, modelId)).toEqual([{ owner: 'org', repo: 'directory' }])
       await expect(refreshRepositoryPurpose({ ...deps, judge }, evidence, 3000))
         .resolves
         .toMatchObject({ _tag: 'classified', purpose: 'directory' })
@@ -212,7 +227,7 @@ describe('purpose records', () => {
       expect(await refreshRepositoryPurpose(deps, evidence, 1001)).toEqual(first)
       expect(judgeMock).toHaveBeenCalledTimes(1)
       expect(sqlite.raw.prepare('SELECT source_commit,model,prompt_version,evidence FROM repository_purpose').get())
-        .toMatchObject({ source_commit: sourceCommit, model: 'jev-1.13.0', evidence: JSON.stringify(evidence) })
+        .toMatchObject({ source_commit: sourceCommit, model: 'gpt-6-luna', evidence: JSON.stringify(evidence) })
 
       await refreshRepositoryPurpose({ ...deps, readEvidence: async () => ({ ...evidence, sourceCommit: 'b'.repeat(40) }) }, evidence, 1002)
       expect(judgeMock).toHaveBeenCalledTimes(2)
@@ -221,6 +236,33 @@ describe('purpose records', () => {
       expect(judgeMock).toHaveBeenCalledTimes(3)
       await refreshRepositoryPurpose(deps, evidence, 1003 + REPOSITORY_PURPOSE_REFRESH_SECONDS)
       expect(judgeMock).toHaveBeenCalledTimes(4)
+    }
+    finally { sqlite.close() }
+  })
+
+  it('reuses fallback Claude findings until the active model switches to OpenAI', async () => {
+    const sqlite = createSqliteD1(allMigrations())
+    const judgeMock = vi.fn(async () => ({ ...await judge(), model: 'claude-haiku-5-5' }))
+    try {
+      sqlite.raw.exec(`INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','directory',3)`)
+      const first = await refreshRepositoryPurpose({
+        db: sqlite.db,
+        readEvidence: async () => evidence,
+        judge: judgeMock,
+        modelId: REPOSITORY_PURPOSE_FALLBACK_MODEL,
+      }, evidence, 1000)
+      expect(first).toMatchObject({ _tag: 'classified', model: 'claude-haiku-5-5' })
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 1001, REPOSITORY_PURPOSE_FALLBACK_MODEL)).toEqual([])
+      expect(await refreshRepositoryPurpose({
+        db: sqlite.db,
+        readEvidence: async () => evidence,
+        judge: judgeMock,
+        modelId: REPOSITORY_PURPOSE_FALLBACK_MODEL,
+      }, evidence, 1001)).toEqual(first)
+      expect(judgeMock).toHaveBeenCalledTimes(1)
+
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 1001, REPOSITORY_PURPOSE_MODEL))
+        .toEqual([{ owner: 'org', repo: 'directory' }])
     }
     finally { sqlite.close() }
   })

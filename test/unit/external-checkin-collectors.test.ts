@@ -401,3 +401,48 @@ it('pages past a full head sample of cancelled runs to the verdict it hid', asyn
     evidence: { workflows: [{ name: 'Deploy to Cloudflare', state: { _tag: 'success' } }] },
   })
 })
+
+it('excludes re-verified already-broken repos from new skill sync failures', async () => {
+  const now = new Date('2026-12-06T00:00:00Z')
+  const since = new Date('2026-12-05T00:00:00Z')
+  const nowSec = Math.floor(now.getTime() / 1000)
+  const root = await mkdtemp(join(tmpdir(), 'skilld-checkin-dead-recheck-'))
+  roots.push(root)
+  await mkdir(join(root, 'shared/server'), { recursive: true })
+  await mkdir(join(root, 'migrations'))
+  await writeFile(join(root, 'shared/server/x-ingest.ts'), 'export const DAILY_DISCOVERY_READ_BUDGET = 400\nconst MIN_SEARCH_PAGE_SIZE = 10')
+  const db = new Database(':memory:')
+  db.exec(`
+    CREATE TABLE repos (owner TEXT, repo TEXT, broken_since INTEGER);
+    CREATE TABLE skills (owner TEXT, repo TEXT, name TEXT, first_seen_at INTEGER, sync_status TEXT, last_synced_at INTEGER);
+    INSERT INTO repos VALUES
+      ('old-dead', 'repo', ${nowSec - 14 * 86_400}),
+      ('fresh-dead', 'repo', ${nowSec - 600}),
+      ('live', 'repo', NULL);
+    INSERT INTO skills VALUES
+      ('old-dead', 'repo', 'rechecked', 0, 'repo_missing', ${nowSec - 300}),
+      ('fresh-dead', 'repo', 'newly-gone', 0, 'repo_missing', ${nowSec - 600}),
+      ('live', 'repo', 'dropped-file', 0, 'path_missing', ${nowSec - 300});
+  `)
+  boundary.command.mockImplementation(async (_context, command: string, args: string[]) => {
+    if (command === 'git')
+      return { _tag: 'Ok', stdout: args[0] === 'rev-parse' ? 'abc' : '', stderr: '' }
+    const sql = args[args.indexOf('--sql') + 1]!
+    return { _tag: 'Ok', stdout: JSON.stringify([{ success: true, results: db.prepare(sql).all() }]), stderr: '' }
+  })
+
+  const { report } = await runExternalChecks([databaseCheck], { required: [databaseCheck.id] }, { rootDir: root, env: {}, clock: () => now, since })
+
+  db.close()
+  expect(report.results[0]?.result).toMatchObject({
+    evidence: {
+      pipeline: {
+        skill_sync_failures: 2,
+        skill_sync_failure_identities: [
+          { owner: 'live', repo: 'repo', name: 'dropped-file' },
+          { owner: 'fresh-dead', repo: 'repo', name: 'newly-gone' },
+        ],
+      },
+    },
+  })
+})
