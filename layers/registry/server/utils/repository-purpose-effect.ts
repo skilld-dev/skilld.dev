@@ -16,7 +16,11 @@ export interface RepositoryIdentity { owner: string, repo: string }
 export interface RepositoryPurposeSourceMissing { _tag: 'source_missing', status: 404 | 410 }
 export type RepositoryPurposeRefresh = RepositoryPurposeFinding | RepositoryPurposeSourceMissing
 
-export async function listRepositoryPurposeCandidates(db: D1Database, now: number): Promise<RepositoryIdentity[]> {
+export async function listRepositoryPurposeCandidates(
+  db: D1Database,
+  now: number,
+  modelId: string = REPOSITORY_PURPOSE_MODEL,
+): Promise<RepositoryIdentity[]> {
   // Completed jobs are retained in `jobs` forever, so a correlated read over
   // that table walks every finished classification for every candidate. Active
   // jobs are bounded by in-flight work and reachable through the partial
@@ -41,7 +45,7 @@ export async function listRepositoryPurposeCandidates(db: D1Database, now: numbe
     ORDER BY r.tree_truncated_at IS NOT NULL DESC, r.repo_skill_count>100 DESC,
       EXISTS(SELECT 1 FROM skills s WHERE s.owner=r.owner AND s.repo=r.repo) DESC,
       COALESCE(p.evaluated_at,0),r.owner,r.repo LIMIT 25
-  `).bind(REPOSITORY_PURPOSE_PROMPT_VERSION, now - REPOSITORY_PURPOSE_REFRESH_SECONDS, REPOSITORY_PURPOSE_MODEL, blocked).all<RepositoryIdentity>()
+  `).bind(REPOSITORY_PURPOSE_PROMPT_VERSION, now - REPOSITORY_PURPOSE_REFRESH_SECONDS, modelId, blocked).all<RepositoryIdentity>()
   return result.results
 }
 
@@ -85,7 +89,12 @@ export async function readRepositoryPurposeEvidence(
   }
 }
 
-export async function persistRepositoryPurpose(db: D1Database, finding: RepositoryPurposeFinding, now: number): Promise<void> {
+export async function persistRepositoryPurpose(
+  db: D1Database,
+  finding: RepositoryPurposeFinding,
+  now: number,
+  modelId: string = REPOSITORY_PURPOSE_MODEL,
+): Promise<void> {
   await db.prepare(`
     INSERT INTO repository_purpose (owner,repo,purpose,probability,reason,model,model_id,
       source_commit,prompt_version,evidence,answer,evaluated_at)
@@ -96,14 +105,16 @@ export async function persistRepositoryPurpose(db: D1Database, finding: Reposito
       prompt_version=excluded.prompt_version,evidence=excluded.evidence,answer=excluded.answer,
       evaluated_at=excluded.evaluated_at
     WHERE excluded.evaluated_at >= repository_purpose.evaluated_at
-  `).bind(finding.evidence.owner, finding.evidence.repo, finding.purpose, finding.probability, finding.reason, finding.model, REPOSITORY_PURPOSE_MODEL, finding.sourceCommit, finding.promptVersion, JSON.stringify(finding.evidence), JSON.stringify(finding.answer), now).run()
+  `).bind(finding.evidence.owner, finding.evidence.repo, finding.purpose, finding.probability, finding.reason, finding.model, modelId, finding.sourceCommit, finding.promptVersion, JSON.stringify(finding.evidence), JSON.stringify(finding.answer), now).run()
 }
 
 export async function refreshRepositoryPurpose(deps: {
   db: D1Database
   readEvidence: (input: RepositoryIdentity, repositoryId?: number | null) => Promise<RepositoryPurposeEvidence | RepositoryPurposeSourceMissing>
   judge: RepositoryPurposeJudge
+  modelId?: string
 }, input: RepositoryIdentity, now: number): Promise<RepositoryPurposeRefresh> {
+  const modelId = deps.modelId ?? REPOSITORY_PURPOSE_MODEL
   const existing = await deps.db.prepare('SELECT repository_id FROM repos WHERE owner=? AND repo=?')
     .bind(input.owner, input.repo)
     .first<{ repository_id: number | null }>()
@@ -116,14 +127,14 @@ export async function refreshRepositoryPurpose(deps: {
     SELECT purpose,probability,reason,model,source_commit,prompt_version,evidence,answer
     FROM repository_purpose WHERE owner=? AND repo=? AND source_commit=?
       AND prompt_version=? AND model_id=? AND evaluated_at>?
-  `).bind(input.owner, input.repo, evidence.sourceCommit, REPOSITORY_PURPOSE_PROMPT_VERSION, REPOSITORY_PURPOSE_MODEL, now - REPOSITORY_PURPOSE_REFRESH_SECONDS).first<{ purpose: RepositoryPurposeFinding['purpose'], probability: number, reason: string, model: string, source_commit: string, prompt_version: string, evidence: string, answer: string }>()
+  `).bind(input.owner, input.repo, evidence.sourceCommit, REPOSITORY_PURPOSE_PROMPT_VERSION, modelId, now - REPOSITORY_PURPOSE_REFRESH_SECONDS).first<{ purpose: RepositoryPurposeFinding['purpose'], probability: number, reason: string, model: string, source_commit: string, prompt_version: string, evidence: string, answer: string }>()
   if (cached) {
     return { _tag: 'classified', purpose: cached.purpose, probability: cached.probability, reason: cached.reason, model: cached.model, sourceCommit: cached.source_commit, promptVersion: cached.prompt_version, evidence: JSON.parse(cached.evidence), answer: JSON.parse(cached.answer) }
   }
   const result = await classifyRepositoryPurpose(evidence, deps.judge)
   if (result._tag === 'rejected')
     throw new Error(`Repository purpose classification failed: ${result.reason}`)
-  await persistRepositoryPurpose(deps.db, result, now)
+  await persistRepositoryPurpose(deps.db, result, now, modelId)
   return result
 }
 

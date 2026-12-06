@@ -2,7 +2,6 @@
 
 import type { JobContext } from '#cf-jobs/server'
 import { z } from 'zod'
-import { createOpenAiDecisionsClient } from '#shared/server/ai-gateway'
 import {
   claimDiscoveryCandidate,
   discoveryOutcomeFromSyncStats,
@@ -14,7 +13,7 @@ import {
   githubSyncPermit,
   pauseGithubSync,
 } from '../../../layers/registry/server/utils/github-sync-control'
-import { repositoryPurposeDecisionRequest } from '../../../layers/registry/server/utils/repository-purpose'
+import { createRepositoryPurposeJudge } from '../../../layers/registry/server/utils/repository-purpose'
 import { checkRepositoryPurposeAdmission, readRepositoryPurposeEvidence, refreshRepositoryPurpose } from '../../../layers/registry/server/utils/repository-purpose-effect'
 import {
   refreshRepoAssets,
@@ -313,14 +312,16 @@ export async function handleRegistryRepoJob(
       repo: payload.repo,
       ownerVerified,
     }, () => {
-      const apiKey = ctx.env.OPENAI_API_KEY
-      if (!apiKey)
-        throw new Error('Repository purpose OPENAI_API_KEY is missing.')
-      const decide = createOpenAiDecisionsClient({ ai: ctx.env.AI, apiKey })
+      const runtime = createRepositoryPurposeJudge({
+        ai: ctx.env.AI,
+        openAiApiKey: ctx.env.OPENAI_API_KEY,
+        anthropicApiKey: ctx.env.ANTHROPIC_API_KEY,
+      })
       return refreshRepositoryPurpose({
         db: ctx.db,
         readEvidence: (input, repositoryId) => readRepositoryPurposeEvidence(input, bindings, repositoryId),
-        judge: state => decide(repositoryPurposeDecisionRequest(state)),
+        judge: runtime.judge,
+        modelId: runtime.modelId,
       }, payload, now)
     })
     if (purpose._tag === 'held') {
