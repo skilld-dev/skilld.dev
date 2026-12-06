@@ -1,4 +1,5 @@
 import type { SqliteD1 } from './helpers/d1-sqlite'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { classifyRepositoryPurpose, REPOSITORY_PURPOSE_FALLBACK_MODEL, REPOSITORY_PURPOSE_MODEL, REPOSITORY_PURPOSE_REFRESH_SECONDS } from '../../layers/registry/server/utils/repository-purpose'
 import { checkRepositoryPurposeAdmission, listRepositoryPurposeCandidates, persistRepositoryPurpose, refreshRepositoryPurpose } from '../../layers/registry/server/utils/repository-purpose-effect'
@@ -6,6 +7,7 @@ import { allMigrations, createSqliteD1 } from './helpers/d1-sqlite'
 
 const sourceCommit = 'a'.repeat(40)
 const evidence = { owner: 'org', repo: 'directory', sourceCommit, description: 'A directory of software resources', readme: { path: 'README.md', content: 'Links to tools.' }, treeComplete: true, fileCount: 50, skillCount: 3, paths: ['README.md'], skills: [] }
+const evidenceFixture = evidence
 function judge() {
   return Promise.resolve({
     model: 'gpt-6-luna',
@@ -26,6 +28,32 @@ function judge() {
 }
 
 describe('purpose records', () => {
+  it('preserves stored findings, constraints, and the due index when widening commit IDs', async () => {
+    const cutoff = 'migrations/0167_'
+    const sqlite = createSqliteD1(allMigrations().filter(path => path < cutoff))
+    try {
+      const finding = await classifyRepositoryPurpose(evidence, judge)
+      if (finding._tag !== 'classified')
+        throw new Error('Unexpected invalid fixture')
+      await persistRepositoryPurpose(sqlite.db, finding, 1000)
+      const before = sqlite.raw.prepare('SELECT * FROM repository_purpose').all()
+      for (const path of allMigrations().filter(path => path >= cutoff))
+        sqlite.raw.exec(readFileSync(path, 'utf8'))
+      expect(sqlite.raw.prepare('SELECT * FROM repository_purpose').all()).toEqual(before)
+      expect(sqlite.raw.prepare('SELECT source_commit FROM repository_purpose INDEXED BY repository_purpose_due_idx WHERE evaluated_at < 2000').all())
+        .toEqual([{ source_commit: sourceCommit }])
+      await persistRepositoryPurpose(sqlite.db, { ...finding, sourceCommit: 'b'.repeat(64) }, 2000)
+      expect(sqlite.raw.prepare('SELECT source_commit FROM repository_purpose').get()).toEqual({ source_commit: 'b'.repeat(64) })
+      for (const sourceCommit of ['', ...[39, 41, 63, 65].map(length => 'a'.repeat(length)), 'A'.repeat(40), 'A'.repeat(64), `${'a'.repeat(63)}g`, `${'a'.repeat(40)}\n`, `${'a'.repeat(64)}\n`])
+        await expect(persistRepositoryPurpose(sqlite.db, { ...finding, sourceCommit }, 3000)).rejects.toThrow(/CHECK constraint failed/)
+      for (const assignment of ['purpose=\'invalid\'', 'probability=2', 'reason=\' \'', 'evidence=\'invalid\'', 'answer=\'invalid\''])
+        expect(() => sqlite.raw.exec(`UPDATE repository_purpose SET ${assignment}`)).toThrow(/CHECK constraint failed/)
+      expect(() => sqlite.raw.exec('INSERT INTO repository_purpose SELECT * FROM repository_purpose')).toThrow(/UNIQUE constraint failed/)
+      expect(() => sqlite.raw.exec('UPDATE repository_purpose SET model=NULL')).toThrow(/NOT NULL constraint failed/)
+    }
+    finally { sqlite.close() }
+  })
+
   it.each([404, 410] as const)('quarantines a missing source (%s) and stops scheduling its purpose', async (status) => {
     const sqlite = createSqliteD1(allMigrations())
     const missing = { _tag: 'source_missing' as const, status }
@@ -148,7 +176,9 @@ describe('purpose records', () => {
     finally { sqlite.close() }
   })
 
-  it('records organization evidence and reuses it only at the same source and prompt', async () => {
+  it.each([40, 64])('persists %s character commits and reuses only the same source and prompt', async (length) => {
+    const sourceCommit = 'a'.repeat(length)
+    const evidence = { ...evidenceFixture, sourceCommit }
     const sqlite = createSqliteD1(allMigrations())
     const judgeMock = vi.fn(judge)
     const deps = { db: sqlite.db, readEvidence: async () => evidence, judge: judgeMock }
@@ -159,7 +189,7 @@ describe('purpose records', () => {
       expect(sqlite.raw.prepare('SELECT source_commit,model,prompt_version,evidence FROM repository_purpose').get())
         .toMatchObject({ source_commit: sourceCommit, model: 'gpt-6-luna', evidence: JSON.stringify(evidence) })
 
-      await refreshRepositoryPurpose({ ...deps, readEvidence: async () => ({ ...evidence, sourceCommit: 'b'.repeat(40) }) }, evidence, 1002)
+      await refreshRepositoryPurpose({ ...deps, readEvidence: async () => ({ ...evidence, sourceCommit: 'b'.repeat(length) }) }, evidence, 1002)
       expect(judgeMock).toHaveBeenCalledTimes(2)
       sqlite.raw.exec('UPDATE repository_purpose SET prompt_version=\'old\'')
       await refreshRepositoryPurpose(deps, evidence, 1003)

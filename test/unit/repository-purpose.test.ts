@@ -8,6 +8,7 @@ import {
   REPOSITORY_PURPOSE_MODEL,
   repositoryPurposeAnthropicRequest,
   repositoryPurposeDecisionRequest,
+  repositoryPurposeEvidenceSchema,
   resolveRepositoryPurposeModelId,
 } from '../../layers/registry/server/utils/repository-purpose'
 
@@ -46,6 +47,15 @@ function answer(purpose = 'directory', probability = 0.99) {
 }
 
 describe('repository purpose', () => {
+  it.each([40, 64])('accepts a %s character commit ID in evidence', (length) => {
+    const input = { ...evidence, sourceCommit: '0123456789abcdef'.repeat(4).slice(0, length) }
+    expect(repositoryPurposeEvidenceSchema.parse(input)).toEqual(input)
+  })
+
+  it.each(['', ...[39, 41, 63, 65].map(length => 'a'.repeat(length)), 'A'.repeat(40), 'A'.repeat(64), `${'a'.repeat(63)}g`, `${'a'.repeat(40)}\n`, `${'a'.repeat(64)}\n`])('rejects malformed commit ID %j', (sourceCommit) => {
+    expect(repositoryPurposeEvidenceSchema.safeParse({ ...evidence, sourceCommit }).success).toBe(false)
+  })
+
   it('builds an OpenAI Decisions API request with all five purpose choices', () => {
     const req = repositoryPurposeDecisionRequest(evidence)
     expect(req.model).toBe('gpt-6-luna')

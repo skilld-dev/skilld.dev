@@ -277,6 +277,7 @@ export const RESERVED_MIGRATION_NUMBERS = {
   '0129': '#322 feat(seo-trending-indexable) claims 0129_skill_trending_admissions.sql',
   '0135': '#404 fix(classifier-accuracy) claims 0135_relaunch_classifications.sql',
   '0145': '#510 feat(artifact-delivery) claims 0145_artifact_resolution_linked_files.sql',
+  '0166': '#773 fix(registry) adds repository_purpose_input_errors',
 } satisfies Readonly<Record<string, string>>
 
 /**
