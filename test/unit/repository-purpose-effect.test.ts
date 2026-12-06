@@ -1,6 +1,6 @@
 import type { SqliteD1 } from './helpers/d1-sqlite'
 import { describe, expect, it, vi } from 'vitest'
-import { classifyRepositoryPurpose, REPOSITORY_PURPOSE_FALLBACK_MODEL, REPOSITORY_PURPOSE_MODEL, REPOSITORY_PURPOSE_REFRESH_SECONDS } from '../../layers/registry/server/utils/repository-purpose'
+import { classifyRepositoryPurpose, REPOSITORY_PURPOSE_FALLBACK_MODEL, REPOSITORY_PURPOSE_MODEL, REPOSITORY_PURPOSE_PROMPT_VERSION, REPOSITORY_PURPOSE_REFRESH_SECONDS } from '../../layers/registry/server/utils/repository-purpose'
 import { checkRepositoryPurposeAdmission, listRepositoryPurposeCandidates, persistRepositoryPurpose, refreshRepositoryPurpose } from '../../layers/registry/server/utils/repository-purpose-effect'
 import { allMigrations, createSqliteD1 } from './helpers/d1-sqlite'
 
@@ -54,6 +54,76 @@ describe('purpose records', () => {
     try {
       expect(await checkRepositoryPurposeAdmission(sqlite.db, { ...evidence, ownerVerified: false }, async () => ({ _tag: 'source_missing', status: 404 })))
         .toEqual({ _tag: 'held', reason: 'repo fetch 404' })
+    }
+    finally { sqlite.close() }
+  })
+
+  /**
+   * The gateway rejects the same evidence with 7003 on every attempt, so the
+   * daily scheduler re-enqueued the job and dead-lettered its five attempts
+   * each day. The recorded rejection must outlast the one day failed_jobs
+   * wait and lift when the source pushes new evidence.
+   */
+  it.each([REPOSITORY_PURPOSE_MODEL, REPOSITORY_PURPOSE_FALLBACK_MODEL])('records a permanent gateway input rejection for %s and stops scheduling its purpose', async (modelId) => {
+    const sqlite = createSqliteD1(allMigrations())
+    const judgeMock = vi.fn(() => {
+      throw new Error('AiGatewayError: 7003: User Input Error')
+    })
+    const deps = { db: sqlite.db, readEvidence: async () => evidence, judge: judgeMock, modelId }
+    try {
+      sqlite.raw.exec(`
+        INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','directory',3);
+        INSERT INTO skills(owner,repo,name,slug,display_name) VALUES ('org','directory','review','org/review','Review');
+      `)
+      await expect(refreshRepositoryPurpose(deps, evidence, 1000))
+        .resolves
+        .toEqual({ _tag: 'input_rejected', reason: 'ai gateway 7003: user input error' })
+      expect(judgeMock).toHaveBeenCalledTimes(1)
+      expect(sqlite.raw.prepare(`SELECT code,reason,prompt_version,model_id,failed_at FROM repository_purpose_input_errors WHERE owner='org' AND repo='directory'`).get())
+        .toEqual({ code: 7003, reason: 'ai gateway 7003: user input error', prompt_version: REPOSITORY_PURPOSE_PROMPT_VERSION, model_id: modelId, failed_at: 1000 })
+      expect(sqlite.raw.prepare('SELECT broken_since FROM repos').get()).toEqual({ broken_since: null })
+      expect(sqlite.raw.prepare('SELECT sync_status FROM skills').get()).toEqual({ sync_status: null })
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 200000, modelId)).toEqual([])
+      const otherModelId = modelId === REPOSITORY_PURPOSE_MODEL ? REPOSITORY_PURPOSE_FALLBACK_MODEL : REPOSITORY_PURPOSE_MODEL
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 200000, otherModelId)).toEqual([{ owner: 'org', repo: 'directory' }])
+      sqlite.raw.exec('UPDATE repository_purpose_input_errors SET prompt_version=\'old\'')
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 200000, modelId)).toEqual([{ owner: 'org', repo: 'directory' }])
+      sqlite.raw.prepare('UPDATE repository_purpose_input_errors SET prompt_version=?').run(REPOSITORY_PURPOSE_PROMPT_VERSION)
+
+      // A push means new evidence, so the repository becomes a candidate
+      // again, and a successful classification clears the rejection.
+      sqlite.raw.exec('UPDATE repos SET pushed_at=2000')
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 100000, modelId)).toEqual([{ owner: 'org', repo: 'directory' }])
+      await expect(refreshRepositoryPurpose({ ...deps, judge }, evidence, 3000))
+        .resolves
+        .toMatchObject({ _tag: 'classified', purpose: 'directory' })
+      expect(sqlite.raw.prepare(`SELECT COUNT(*) AS n FROM repository_purpose_input_errors WHERE owner='org' AND repo='directory'`).get())
+        .toEqual({ n: 0 })
+    }
+    finally { sqlite.close() }
+  })
+
+  it('keeps a transient gateway error retryable without recording a rejection', async () => {
+    const sqlite = createSqliteD1(allMigrations())
+    const deps = {
+      db: sqlite.db,
+      readEvidence: async () => evidence,
+      judge: () => { throw new Error('AiGatewayError: 7005: Billing Error') },
+    }
+    try {
+      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'directory\',3)')
+      await expect(refreshRepositoryPurpose(deps, evidence, 1000)).rejects.toThrow('AiGatewayError: 7005: Billing Error')
+      expect(sqlite.raw.prepare('SELECT COUNT(*) AS n FROM repository_purpose_input_errors').get()).toEqual({ n: 0 })
+      expect(await listRepositoryPurposeCandidates(sqlite.db, 200000)).toEqual([{ owner: 'org', repo: 'directory' }])
+    }
+    finally { sqlite.close() }
+  })
+
+  it('holds an admission while the gateway rejects the classification input', async () => {
+    const sqlite = createSqliteD1(allMigrations())
+    try {
+      expect(await checkRepositoryPurposeAdmission(sqlite.db, { ...evidence, ownerVerified: false }, async () => ({ _tag: 'input_rejected', reason: 'ai gateway 7003: user input error' })))
+        .toEqual({ _tag: 'held', reason: 'ai gateway 7003: user input error' })
     }
     finally { sqlite.close() }
   })

@@ -194,6 +194,22 @@ const decisionsResponseSchema = z.object({
   answers: z.array(decisionAnswerSchema).length(1),
 })
 
+/**
+ * The AI gateway names a deterministic rejection `User Input Error`: the same
+ * input reproduces it on every attempt, so retrying the identical evidence
+ * burns the job's attempts for nothing. Measured in production:
+ * `AiGatewayError: 7003: User Input Error`. A push, a prompt change, or a
+ * model change produces different input, and only those are worth a retry.
+ * Everything else, such as the 7005 billing error, stays retryable.
+ */
+const GATEWAY_USER_INPUT_ERROR = /(?:AiGatewayError:|\[AI\] API error)\s*(\d+):\s*User Input Error/
+
+export function parseAiGatewayUserInputError(error: unknown): { code: number } | null {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+  const match = text.match(GATEWAY_USER_INPUT_ERROR)
+  return match ? { code: Number(match[1]) } : null
+}
+
 export interface RepositoryPurposeFinding {
   _tag: 'classified'
   purpose: RepositoryPurpose
