@@ -47,12 +47,22 @@ describe('repository recovery by stored ID', () => {
     const result = await refreshRepositoryPurpose({
       db: d1.db,
       readEvidence: (identity, repositoryId) => readRepositoryPurposeEvidence(identity, {}, repositoryId),
-      judge: async () => ({ model: 'jev-1.13.0', answers: { purpose: {
-        type: 'choice',
-        choice: 'software',
-        confidence: 1,
-        probabilities: { 'software': 1, 'directory': 0, 'skill-pack': 0, 'mirror': 0, 'uncertain': 0 },
-      } } }),
+      judge: async () => ({
+        model: 'gpt-6-luna',
+        answers: [{
+          name: 'purpose',
+          type: 'choice',
+          choice: 'software',
+          confidence: 1,
+          probabilities: [
+            { value: 'software', probability: 1 },
+            { value: 'directory', probability: 0 },
+            { value: 'skill-pack', probability: 0 },
+            { value: 'mirror', probability: 0 },
+            { value: 'uncertain', probability: 0 },
+          ],
+        }],
+      }),
     }, { owner: 'acme', repo: 'skills' }, 1000)
 
     expect(result).toMatchObject({ _tag: 'classified', sourceCommit: COMMIT })
