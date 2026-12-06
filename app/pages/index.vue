@@ -17,7 +17,7 @@ import HomeDemoCarousel from './_HomeDemoCarousel.vue'
 const setupPrompt = agentSetupPrompt()
 const heroAgentsLabel = `Works with ${AGENT_LOGOS.map(agent => agent.label).join(', ')}, and ${MORE_AGENT_COUNT} more Agents`
 
-const title = 'Agent skills for you and your agent · skilld'
+const title = 'skilld · Agent skills for you and your agent'
 const description = 'Try any agent skill before you install it, and let your agent search for its own. Open-source CLI, no telemetry. A skills.sh alternative.'
 
 useSeoMeta({
@@ -450,7 +450,9 @@ function recentRepoDescription(item: RecentRepoUpdate): string {
               To watch a repo, sign in with GitHub. Off in one click.
             </p>
           </div>
-          <WeeklyEmailPreview />
+          <ClientOnly>
+            <WeeklyEmailPreview />
+          </ClientOnly>
         </header>
 
         <div class="home-freshness-grid">

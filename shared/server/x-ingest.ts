@@ -103,7 +103,7 @@ const MAX_PAGES_PER_RUN = 5
  * Bounded runs retain their continuation so the ceiling pays for the unread
  * tail before discovery polls for newer posts.
  */
-export const DAILY_DISCOVERY_READ_BUDGET = 2000
+export const DAILY_DISCOVERY_READ_BUDGET = 400
 
 /** X rejects a search with max_results below this, so a smaller remainder ends the run. */
 const MIN_SEARCH_PAGE_SIZE = 10
