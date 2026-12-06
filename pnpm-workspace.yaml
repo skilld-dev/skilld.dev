@@ -282,8 +282,8 @@ catalog:
   '@resvg/resvg-js': ^2.6.2
   '@sentry/cloudflare': ^11.20.0
   '@sentry/nuxt': ^11.20.0
-  '@takumi-rs/core': ^2.15.0
-  '@takumi-rs/wasm': ^2.15.0
+  '@takumi-rs/core': ^2.19.0
+  '@takumi-rs/wasm': ^2.19.0
   '@types/node': ^26.4.0
   '@vitejs/plugin-vue': ^6.0.11
   '@vitest/browser-playwright': 5.1.2
