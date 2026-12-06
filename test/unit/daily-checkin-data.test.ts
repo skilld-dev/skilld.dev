@@ -59,7 +59,7 @@ it('archives the identities behind the skill sync failure count', async () => {
     let rows: unknown[] = []
     if (sql.includes('sqlite_master'))
       rows = ['skills', 'repos', 'owners', 'users', 'activity', 'sync_jobs', 'jobs', 'failed_jobs', 'd1_migrations'].map(name => ({ name }))
-    else if (sql.includes('SELECT owner, repo, name FROM skills'))
+    else if (sql.includes('SELECT s.owner, s.repo, s.name FROM skills s'))
       rows = failed(sql).sort((a, b) => b.last_synced_at - a.last_synced_at).map(({ owner, repo, name }) => ({ owner, repo, name }))
     else if (sql.includes('MAX(name)'))
       rows = [{ name: '001.sql' }]

@@ -938,7 +938,16 @@ async function loadPipeline(db: D1Database, nowSec: number, sinceSec: number): P
                WHERE cs.owner = r.owner AND cs.repo = r.repo
              )
            )) AS newly_broken_repos_impacted_24h,
-        (SELECT COUNT(*) FROM skills WHERE sync_status IS NOT NULL AND sync_status != 'ok' AND last_synced_at >= ?1) AS skill_sync_failures_24h,
+        -- Re-verifying a repository that broke earlier refreshes skills.last_synced_at
+        -- so /admin/integrity does not flag it stale. Only newly broken repos or
+        -- non-repo_missing failures count as new 24h skill sync failures.
+        (SELECT COUNT(*)
+         FROM skills s
+         LEFT JOIN repos r ON r.owner = s.owner AND r.repo = s.repo
+         WHERE s.sync_status IS NOT NULL
+           AND s.sync_status != 'ok'
+           AND s.last_synced_at >= ?1
+           AND NOT (s.sync_status = 'repo_missing' AND r.broken_since IS NOT NULL AND r.broken_since < ?1)) AS skill_sync_failures_24h,
         (SELECT COUNT(*) FROM skill_dirty WHERE queued_at < ?2) AS stale_dirty_skills,
         (SELECT COUNT(*) FROM ai_batches WHERE status = 'submitted') AS ai_batches_submitted,
         (SELECT COUNT(*) FROM ai_batches WHERE status = 'submitted' AND submitted_at < ?3) AS ai_batches_stuck,
