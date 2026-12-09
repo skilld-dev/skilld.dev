@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { readBoundedResponseText, runCheckCommand } from '@harlan-zw/nuxt-checkin/external'
-import { ANALYTICS_ACCOUNT_TAG, buildCopyQuery, buildCopyTotalsQuery, buildWorkersQuery, collectWorkflowRuns, parseAnalyticsEngineResponse, parseWorkersResponse, parseWorkflowName, runListArgs, summarizeCopies, summarizeWorkflowRuns, workersWindow } from './observability.mjs'
+import { ANALYTICS_ACCOUNT_TAG, buildCopyQuery, buildCopyTotalsQuery, buildWorkersQuery, collectWorkflowRuns, parseAnalyticsEngineResponse, parseWorkersResponse, parseWorkflowName, parseWorkflowScope, runListArgs, summarizeCopies, summarizeWorkflowRuns, workersWindow } from './observability.mjs'
 import { buildSignupQuery, summarizeSignupEvents } from './signup-analytics.ts'
 
 const resources = Object.fromEntries(['github-auth', 'production-ref', 'git', 'deploy', 'ci', 'd1', 'workers', 'analytics'].map(key => [key, {}]))
@@ -92,7 +92,12 @@ async function readMigrations(context, production) {
 export function collectCI(context) {
   return collect(context, 'ci', async (context) => {
     const directory = join(context.rootDir, '.github/workflows')
-    const names = (await Promise.all((await readdir(directory)).filter(file => /\.ya?ml$/.test(file)).map(async file => parseWorkflowName(await readFile(join(directory, file), 'utf8'))))).filter(Boolean).sort()
+    const definitions = await Promise.all((await readdir(directory)).filter(file => /\.ya?ml$/.test(file)).map(async (file) => {
+      const source = await readFile(join(directory, file), 'utf8')
+      return { name: parseWorkflowName(source), scope: parseWorkflowScope(source) }
+    }))
+    const scopes = new Map(definitions.filter(workflow => workflow.name).map(workflow => [workflow.name, workflow.scope]))
+    const names = [...scopes.keys()].sort()
     // Paging goes through collectWorkflowRuns so the re-fetch decision shares
     // carriesVerdict with the classifier. An inline predicate here had drifted
     // from it: a full page of cancelled queue-mates satisfied
@@ -102,9 +107,14 @@ export function collectCI(context) {
     // The recent feed doubles as the staleness witness: a per-workflow page can
     // serve a day-stale snapshot, so the summary cross-checks every page against
     // the feed and folds in any newer run the page is missing (2026-09-30).
-    const feed = await commandJson(context, 'gh', runListArgs(null, 20))
+    const feeds = new Map()
+    for (const scope of new Set(scopes.values()))
+      feeds.set(scope, await commandJson(context, 'gh', runListArgs(null, 20, scope)))
+    // Only the feed with the same scope can corroborate a workflow page.
+    const feed = names.flatMap(name => feeds.get(scopes.get(name)).filter(row => row.workflowName === name))
+      .sort((a, b) => b.databaseId - a.databaseId)
     const rows = await collectWorkflowRuns(
-      (name, limit) => commandJson(context, 'gh', runListArgs(name, limit)),
+      (name, limit) => commandJson(context, 'gh', runListArgs(name, limit, scopes.get(name))),
       names,
     )
     return { workflows: summarizeWorkflowRuns(rows, names, feed), recent: feed.slice(0, 10) }
