@@ -3,7 +3,7 @@ minimumReleaseAgeExclude:
   - '@harlan-zw/comark-content@0.1.5 || 0.2.0 || 0.2.3'
   - '@harlan-zw/nuxt-cf-jobs'
   - '@harlan-zw/nuxt-checkin'
-  - '@harlan-zw/nuxt-use-query@0.2.1 || 0.3.0'
+  - '@harlan-zw/nuxt-use-query@0.2.1 || 0.3.0 || 0.3.4'
   - '@harlan-zw/nuxt-wide-events'
   - nuxt@4.6.0 || 4.7.0
   - '@harlan-zw/jev@0.3.0'
@@ -242,7 +242,6 @@ overrides:
   site-config-stack: 5.1.1
   unhead@^3.0.0: 3.5.0
 patchedDependencies:
-  '@harlan-zw/nuxt-wide-events@0.2.0': patches/@harlan-zw__nuxt-wide-events@0.2.0.patch
   hookable@5: patches/hookable@5.5.3.patch
   hookable@6: patches/hookable@6.patch
   ocache@0.3.2: patches/ocache@0.3.2.patch
@@ -258,8 +257,8 @@ catalog:
   '@harlan-zw/nuxt-cloudflare': 0.6.3
   '@harlan-zw/nuxt-dx': 0.3.0
   '@harlan-zw/nuxt-sentry': 0.3.2
-  '@harlan-zw/nuxt-use-query': 0.3.0
-  '@harlan-zw/nuxt-wide-events': 0.2.0
+  '@harlan-zw/nuxt-use-query': 0.3.4
+  '@harlan-zw/nuxt-wide-events': 0.2.1
   '@iconify-json/lucide': ^1.2.128
   '@iconify-json/simple-icons': ^1.2.94
   '@iconify-json/vscode-icons': ^1.2.76
