@@ -6,6 +6,23 @@ preset: balanced
 prConformance:
   authors:
     - harlan-zw
+classifierMode: observe
+
+systemProfile:
+  productType: web
+  description: Agent Skills registry website (skilld.dev) on Nuxt, Cloudflare Workers, D1, and Workers AI providing GitHub-proxied skill discovery, curated collections, digest emails, artifact grants, and the /api/v1 contract for skilld CLI.
+  highCostFailureModes:
+    - Adding fields to frozen skills.search responses or deviating from RFC 9457 application/problem+json, breaking released skilld CLI versions
+    - Returning a mismatched resolution attestation or weakening private account access checks on artifact grants
+    - Confusing /gh/[owner] GitHub-proxied routes with /@<login> D1 author routes or reopening suppressed auto-generated SEO pages
+    - Introducing unindexed D1 queries, N+1 loops, or direct event.context.cloudflare.env reads that skip event.context.platform
+    - Breaking cross-layer isolation or drifting synced .skills/skilld and generated docs/arch/cron.md files
+  invariants:
+    - Public /api/v1 routes use defineApiOperation with strict producer schemas, RFC 9457 errors, and frozen skills.search fields for CLI 3.2.0 compatibility
+    - Artifact grants honor x-skilld-resolution-id attestation matching and enforce account authorization for private skills
+    - Identity namespaces stay disjoint so /gh/[owner] is GitHub-proxied, /@<login> is skilld D1, and /people/* stays 410 Gone
+    - Handlers read bindings from event.context.platform and cross-layer reads go over HTTP ($fetch) rather than shared server internals
+    - Every indexable surface defines its target query, admission bar, and cull path; Loop 1 leads with npx skilld run before install
 
 review:
   roles:
