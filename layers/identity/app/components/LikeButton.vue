@@ -16,6 +16,7 @@ const liked = computed(() => isLiked(skillRef.value))
 const busy = computed(() => isPending(skillRef.value))
 
 const displayCount = computed(() => likeCount(skillRef.value) ?? count)
+const countLabel = computed(() => `${displayCount.value} ${displayCount.value === 1 ? 'like' : 'likes'}`)
 
 // Anonymous clicks bounce through OAuth carrying the intent, and the callback
 // replays it via watch-actions.ts, so the user lands back on a liked skill.
@@ -97,7 +98,7 @@ const revealClass = computed(() => {
       class="min-h-11 gap-1.5"
       :class="revealClass"
       disabled
-      :aria-label="`Like ${name}`"
+      :aria-label="`${countLabel}. Like ${name}`"
     >
       <UIcon name="i-lucide-heart-plus" class="size-4" aria-hidden="true" />
       <span class="tabular-nums">{{ displayCount }}</span>
@@ -112,7 +113,7 @@ const revealClass = computed(() => {
       :variant="variant === 'detail' ? 'outline' : 'ghost'"
       class="min-h-11 gap-1.5"
       :class="revealClass"
-      :aria-label="`Like ${name}`"
+      :aria-label="`${countLabel}. Like ${name}`"
     >
       <UIcon name="i-lucide-heart-plus" class="size-4" aria-hidden="true" />
       <span class="tabular-nums">{{ displayCount }}</span>
@@ -128,7 +129,7 @@ const revealClass = computed(() => {
       :class="revealClass"
       :disabled="busy"
       :aria-pressed="liked"
-      :aria-label="liked ? `Unlike ${name}` : `Like ${name}`"
+      :aria-label="`${countLabel}. ${liked ? 'Unlike' : 'Like'} ${name}`"
       @click.stop.prevent="onToggle"
     >
       <UIcon
