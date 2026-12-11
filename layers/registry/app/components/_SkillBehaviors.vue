@@ -155,17 +155,30 @@ function locationLabel(location: SkillBehaviorLocation): string {
       >
         {{ behaviors === null ? 'Skill behaviors are unavailable. Run skilld run to check every file.' : 'No rule matched.' }}
       </p>
-      <div class="space-y-1 border-t border-default bg-muted/20 px-4 py-3 text-xs text-muted leading-snug">
-        <p>skilld matched fixed text patterns in SKILL.md and file names. Patterns miss obfuscated code.</p>
-        <p
-          v-if="anyReading"
-        >
-          A language model read each match that needs approval in its context. Its reading is no guarantee and changes no approval.
-        </p>
-        <p>
-          <code class="font-mono">skilld run</code> checks every file with the same patterns. It asks for approval before it loads a Skill with a behavior marked Needs approval.
-        </p>
-      </div>
+      <details class="group border-t border-default bg-muted/20 font-mono text-xs text-muted">
+        <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+          <UIcon
+            name="i-lucide-circle-help"
+            class="size-3.5 shrink-0"
+            aria-hidden="true"
+          />
+          <span>How skilld checks behaviors</span>
+          <UIcon
+            name="i-lucide-chevron-down"
+            class="ml-auto size-3.5 shrink-0 transition-transform group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+        <div class="space-y-1.5 px-4 pb-3 font-sans text-xs leading-snug text-muted">
+          <p>skilld matched fixed text patterns in SKILL.md and file names. Patterns miss obfuscated code.</p>
+          <p v-if="anyReading">
+            A language model read each match that needs approval in its context. Its reading is no guarantee and changes no approval.
+          </p>
+          <p>
+            <code class="font-mono">skilld run</code> checks every file with the same patterns. It asks for approval before it loads a Skill with a behavior marked Needs approval.
+          </p>
+        </div>
+      </details>
     </div>
   </section>
 </template>
