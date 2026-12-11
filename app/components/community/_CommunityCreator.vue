@@ -22,28 +22,30 @@ const contributionSummary = computed(() => [
 <template>
   <article class="community-creator">
     <div class="community-creator__identity">
-      <NuxtLink
-        :to="`/@${creator.login}`"
-        class="community-creator__profile group"
-      >
-        <CollectionAvatar
-          :src="avatarProxyUrl(creator.avatar)"
-          :name="displayName"
-          size="lg"
-          class="community-creator__avatar"
-        />
-        <span class="min-w-0">
-          <span class="block truncate text-lg font-semibold tracking-tight group-hover:text-muted">
-            {{ displayName }}
+      <h2>
+        <NuxtLink
+          :to="`/@${creator.login}`"
+          class="community-creator__profile group"
+        >
+          <CollectionAvatar
+            :src="avatarProxyUrl(creator.avatar)"
+            :name="displayName"
+            size="lg"
+            class="community-creator__avatar"
+          />
+          <span class="min-w-0">
+            <span class="block truncate text-lg font-semibold tracking-tight group-hover:text-muted">
+              {{ displayName }}
+            </span>
+            <span
+              v-if="displayName !== `@${creator.login}`"
+              class="mt-1 block truncate font-mono text-sm text-muted"
+            >
+              @{{ creator.login }}
+            </span>
           </span>
-          <span
-            v-if="displayName !== `@${creator.login}`"
-            class="mt-1 block truncate font-mono text-sm text-muted"
-          >
-            @{{ creator.login }}
-          </span>
-        </span>
-      </NuxtLink>
+        </NuxtLink>
+      </h2>
 
       <p class="mt-4 font-mono text-sm text-muted">
         {{ contributionSummary }}
