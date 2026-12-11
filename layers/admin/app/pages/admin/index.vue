@@ -263,21 +263,16 @@ const recoveryCards = computed(() => [
 
     <template v-else-if="data">
       <section class="rounded-lg border border-default bg-elevated p-5">
-        <div class="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
-          <div>
-            <div class="mb-2 flex items-center gap-2">
-              <UIcon
-                name="i-lucide-radar"
-                class="size-4 text-muted"
-                aria-hidden="true"
-              />
-              <h2 class="font-medium">
-                Corpus summary
-              </h2>
-            </div>
-            <p class="max-w-2xl text-sm text-muted">
-              {{ indexableSkills.toLocaleString() }} of {{ totalSkills.toLocaleString() }} skills are indexable. {{ noindexSkills.toLocaleString() }} remain reachable but excluded from search.
-            </p>
+        <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <div class="flex items-center gap-2">
+            <UIcon
+              name="i-lucide-radar"
+              class="size-4 text-muted"
+              aria-hidden="true"
+            />
+            <h2 class="font-medium">
+              Corpus summary
+            </h2>
           </div>
 
           <div class="grid gap-3 sm:grid-cols-3 xl:min-w-[520px]">
@@ -287,6 +282,9 @@ const recoveryCards = computed(() => [
               </p>
               <p class="mt-1 font-mono text-xl">
                 {{ preciseIndexCoverage }}%
+              </p>
+              <p class="mt-1 font-mono text-xs text-muted">
+                {{ indexableSkills.toLocaleString() }} / {{ totalSkills.toLocaleString() }} · {{ noindexSkills.toLocaleString() }} noindex
               </p>
             </div>
             <div class="rounded-md border border-default p-3">

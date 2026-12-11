@@ -140,13 +140,28 @@ const summaryMetrics = computed(() => {
           class="rounded-lg border border-default p-4 sm:p-5 transition-colors duration-200 hover:border-[var(--ui-text-muted)]"
           v-bind="entrance(0)"
         >
-          <header class="mb-3">
+          <header class="mb-3 flex items-center gap-1.5">
             <h3 class="font-mono text-sm font-medium">
               Star distribution
             </h3>
-            <p class="font-mono text-xs text-muted">
-              Dedicated skill repos · {{ data?.starHistogramTotal ?? 0 }} repos · log bins · sqrt scale
-            </p>
+            <UPopover :content="{ side: 'top', align: 'start', sideOffset: 6 }">
+              <button
+                type="button"
+                class="inline-flex size-5 items-center justify-center rounded text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+                aria-label="About Star distribution chart"
+              >
+                <UIcon
+                  name="i-lucide-circle-help"
+                  class="size-3.5"
+                  aria-hidden="true"
+                />
+              </button>
+              <template #content>
+                <p class="max-w-64 p-3 font-mono text-xs leading-relaxed text-default">
+                  Dedicated skill repositories ({{ (data?.starHistogramTotal ?? 0).toLocaleString() }}). Log bins, sqrt scale.
+                </p>
+              </template>
+            </UPopover>
           </header>
           <div v-if="status === 'pending' && !data">
             <USkeleton class="h-[180px] w-full" />
@@ -165,13 +180,28 @@ const summaryMetrics = computed(() => {
             class="rounded-lg border border-default p-4 sm:p-5 transition-colors duration-200 hover:border-[var(--ui-text-muted)]"
             v-bind="entrance(1)"
           >
-            <header class="mb-3">
+            <header class="mb-3 flex items-center gap-1.5">
               <h3 class="font-mono text-sm font-medium">
                 Maintenance freshness
               </h3>
-              <p class="font-mono text-xs text-muted">
-                All active repos · days since last push
-              </p>
+              <UPopover :content="{ side: 'top', align: 'start', sideOffset: 6 }">
+                <button
+                  type="button"
+                  class="inline-flex size-5 items-center justify-center rounded text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+                  aria-label="About Maintenance freshness chart"
+                >
+                  <UIcon
+                    name="i-lucide-circle-help"
+                    class="size-3.5"
+                    aria-hidden="true"
+                  />
+                </button>
+                <template #content>
+                  <p class="max-w-64 p-3 font-mono text-xs leading-relaxed text-default">
+                    All active repositories, grouped by days since last push.
+                  </p>
+                </template>
+              </UPopover>
             </header>
             <div v-if="status === 'pending' && !data">
               <USkeleton class="h-[60px] w-full" />
@@ -189,13 +219,28 @@ const summaryMetrics = computed(() => {
             class="rounded-lg border border-default p-4 sm:p-5 transition-colors duration-200 hover:border-[var(--ui-text-muted)]"
             v-bind="entrance(2)"
           >
-            <header class="mb-3">
+            <header class="mb-3 flex items-center gap-1.5">
               <h3 class="font-mono text-sm font-medium">
                 Repo age
               </h3>
-              <p class="font-mono text-xs text-muted">
-                All active repos · time since created · sqrt scale
-              </p>
+              <UPopover :content="{ side: 'top', align: 'start', sideOffset: 6 }">
+                <button
+                  type="button"
+                  class="inline-flex size-5 items-center justify-center rounded text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+                  aria-label="About Repo age chart"
+                >
+                  <UIcon
+                    name="i-lucide-circle-help"
+                    class="size-3.5"
+                    aria-hidden="true"
+                  />
+                </button>
+                <template #content>
+                  <p class="max-w-64 p-3 font-mono text-xs leading-relaxed text-default">
+                    All active repositories. Uses a sqrt scale.
+                  </p>
+                </template>
+              </UPopover>
             </header>
             <div v-if="status === 'pending' && !data">
               <USkeleton class="h-[180px] w-full" />
@@ -241,13 +286,28 @@ const summaryMetrics = computed(() => {
           class="rounded-lg border border-default p-4 sm:p-5 transition-colors duration-200 hover:border-[var(--ui-text-muted)]"
           v-bind="entrance(4)"
         >
-          <header class="mb-3">
+          <header class="mb-3 flex items-center gap-1.5">
             <h3 class="font-mono text-sm font-medium">
               Skills per repo
             </h3>
-            <p class="font-mono text-xs text-muted">
-              All active repos · how many skills each ships
-            </p>
+            <UPopover :content="{ side: 'top', align: 'start', sideOffset: 6 }">
+              <button
+                type="button"
+                class="inline-flex size-5 items-center justify-center rounded text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+                aria-label="About Skills per repo chart"
+              >
+                <UIcon
+                  name="i-lucide-circle-help"
+                  class="size-3.5"
+                  aria-hidden="true"
+                />
+              </button>
+              <template #content>
+                <p class="max-w-64 p-3 font-mono text-xs leading-relaxed text-default">
+                  All active repositories.
+                </p>
+              </template>
+            </UPopover>
           </header>
           <div v-if="status === 'pending' && !data">
             <USkeleton class="h-[180px] w-full" />
