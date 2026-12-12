@@ -25,8 +25,9 @@ export default defineCachedEventHandler(defineApiHandler({ handler: async () => 
     windowStart,
     windowEnd,
     loadUpdates: async () => publicDigestUpdatesSchema.parse(await $fetch('/api/feed/recent-updates')),
+    // The site detail route supplies the metadata without using the public API's guest allowance.
     loadSkill: async item => publicDigestSkillSchema.parse(await $fetch(
-      `/api/v1/skills/${encodeURIComponent(item.owner)}/${encodeURIComponent(item.repo)}/${encodeURIComponent(item.name)}`,
+      `/api/skills/${encodeURIComponent(item.owner)}/${encodeURIComponent(item.repo)}/${encodeURIComponent(item.name)}`,
     )),
     loadCommits: async item => publicDigestCommitsSchema.parse(await $fetch(
       `/api/skill-related/${encodeURIComponent(item.owner)}/${encodeURIComponent(item.repo)}/${encodeURIComponent(item.name)}`,
