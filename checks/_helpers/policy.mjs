@@ -2,13 +2,20 @@ import { fail, pass, warn } from '@harlan-zw/nuxt-checkin/external'
 
 /** @returns {import('@harlan-zw/nuxt-checkin/external').CheckResult} Workflow health verdict with evidence coverage. */
 export function evaluateCI(data) {
-  const incomplete = !data.workflows.length || data.workflows.some(workflow => workflow.state._tag === 'missing'
-    || (workflow.state._tag === 'pending' && workflow.state.previousConclusion === null))
+  const incomplete = Boolean(data.truncated)
+    || Boolean(data.incompleteReason)
+    || !data.workflows.length
+    || data.workflows.some(workflow => workflow.state._tag === 'missing'
+      || (workflow.state._tag === 'pending' && workflow.state.previousConclusion === null))
   const coverage = incomplete ? 'incomplete' : 'complete'
   if (data.workflows.some(workflow => workflow.state._tag === 'failure'))
     return incomplete ? { ...fail('A workflow is failing.', data), coverage } : fail('A workflow is failing.', data)
-  if (incomplete)
-    return { _tag: 'Warn', reason: 'Workflow evidence is missing.', evidence: data, coverage }
+  if (incomplete) {
+    const reason = data.truncated
+      ? 'Workflow evidence is truncated.'
+      : data.incompleteReason || 'Workflow evidence is missing.'
+    return { _tag: 'Warn', reason, evidence: data, coverage }
+  }
   if (data.workflows.some(workflow => workflow.state._tag === 'pending' && workflow.state.consecutiveFailures > 0))
     return warn('A workflow is pending after a failure.', data)
   return pass(data)

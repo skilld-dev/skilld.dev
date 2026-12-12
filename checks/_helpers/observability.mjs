@@ -128,6 +128,32 @@ export function parseAnalyticsEngineResponse(status, text) {
   return Array.isArray(rows) ? { _tag: 'Ok', rows } : { _tag: 'Err', reason: 'Analytics Engine copy evidence is unavailable.' }
 }
 
+/** Parse a Cloudflare D1 REST query response into its rows, or the reason it failed. */
+export function parseD1Response(status, text) {
+  const json = parseJson(text)
+  const errors = json._tag === 'Ok' ? json.value?.errors : undefined
+  const hasErrors = errors != null && (!Array.isArray(errors) || errors.length > 0)
+  if (!isSuccess(status) || json._tag === 'Err' || json.value?.success !== true || hasErrors)
+    return failure('Cloudflare D1', status, errorMessages(errors).join('; '))
+  const statement = Array.isArray(json.value?.result) ? json.value.result[0] : null
+  if (!statement || statement.success !== true || !Array.isArray(statement.results))
+    return { _tag: 'Err', reason: 'Cloudflare D1 query did not succeed.' }
+  return { _tag: 'Ok', rows: statement.results }
+}
+
+/** Parse a Cloudflare Workers deployments REST response, or the reason it failed. */
+export function parseDeploymentsResponse(status, text) {
+  const json = parseJson(text)
+  const errors = json._tag === 'Ok' ? json.value?.errors : undefined
+  const hasErrors = errors != null && (!Array.isArray(errors) || errors.length > 0)
+  if (!isSuccess(status) || json._tag === 'Err' || json.value?.success !== true || hasErrors)
+    return failure('Cloudflare Workers deployments', status, errorMessages(errors).join('; '))
+  const deployments = json.value?.result?.deployments
+  return Array.isArray(deployments)
+    ? { _tag: 'Ok', deployments }
+    : { _tag: 'Err', reason: 'Cloudflare Worker deployment evidence is unavailable.' }
+}
+
 // The archive records `since` but until #195 nothing derived a gap from it, so
 // a run that skipped six days read as an ordinary overnight window and every
 // rate in the report was compared across unequal windows. The routine targets
@@ -160,7 +186,7 @@ export function deriveBaselineFlag(sinceIso, nowIso) {
 // cancelled queue-mates in front of the deploy that shipped a1b4db6 read as
 // consecutive failures and the gate archived failure/2 on a healthy deploy.
 // Cancelled runs are read through like skipped.
-function carriesVerdict(run) {
+export function carriesVerdict(run) {
   return run.status === 'completed' && run.conclusion !== 'skipped' && run.conclusion !== 'cancelled'
 }
 

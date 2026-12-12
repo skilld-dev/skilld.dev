@@ -7,6 +7,8 @@ import {
   collectWorkflowRuns,
   deriveBaselineFlag,
   parseAnalyticsEngineResponse,
+  parseD1Response,
+  parseDeploymentsResponse,
   parseWorkersResponse,
   parseWorkflowName,
   parseWorkflowScope,
@@ -183,6 +185,23 @@ describe('daily check-in observability', () => {
   it('returns the Analytics Engine rows of a successful query', () => {
     expect(parseAnalyticsEngineResponse(200, JSON.stringify({ data: [{ copies: 2 }] })))
       .toEqual({ _tag: 'Ok', rows: [{ copies: 2 }] })
+  })
+
+  it('parses Cloudflare D1 REST responses and surfaces API failures', () => {
+    expect(parseD1Response(200, JSON.stringify({ success: true, errors: [], result: [{ success: true, results: [{ skills: 10 }] }] })))
+      .toEqual({ _tag: 'Ok', rows: [{ skills: 10 }] })
+    expect(parseD1Response(403, JSON.stringify({ success: false, errors: [{ message: 'Authentication error' }] })))
+      .toEqual({ _tag: 'Err', reason: 'Cloudflare D1 returned HTTP 403: Authentication error' })
+    expect(parseD1Response(200, JSON.stringify({ success: true, errors: [], result: [{ success: false }] })))
+      .toEqual({ _tag: 'Err', reason: 'Cloudflare D1 query did not succeed.' })
+  })
+
+  it('parses Cloudflare Workers deployments REST responses and surfaces API failures', () => {
+    const deployments = [{ id: 'dep-1', created_on: '2026-12-12T00:00:00Z' }]
+    expect(parseDeploymentsResponse(200, JSON.stringify({ success: true, errors: [], result: { deployments } })))
+      .toEqual({ _tag: 'Ok', deployments })
+    expect(parseDeploymentsResponse(401, JSON.stringify({ success: false, errors: [{ message: 'Invalid token' }] })))
+      .toEqual({ _tag: 'Err', reason: 'Cloudflare Workers deployments returned HTTP 401: Invalid token' })
   })
 
   // The exact shape from issue #195: the routine ran on 2026-09-09 and not
