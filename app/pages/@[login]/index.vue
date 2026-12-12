@@ -455,17 +455,12 @@ defineOgImage('Curator.takumi', {
     </section>
 
     <section class="mt-12" aria-labelledby="collections-heading">
-      <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 id="collections-heading" class="text-xl font-semibold tracking-tight">
-            Curated setups
-          </h2>
-          <p v-if="collections.length" class="data-label mt-2">
-            {{ collections.length }} {{ collections.length === 1 ? 'collection' : 'collections' }}
-          </p>
-        </div>
-        <p class="max-w-xl text-base leading-relaxed text-muted text-pretty">
-          Skills grouped for one workflow and installable with one command.
+      <div class="mb-4">
+        <h2 id="collections-heading" class="text-xl font-semibold tracking-tight">
+          Curated setups
+        </h2>
+        <p v-if="collections.length" class="data-label mt-2">
+          {{ collections.length }} {{ collections.length === 1 ? 'collection' : 'collections' }}
         </p>
       </div>
 

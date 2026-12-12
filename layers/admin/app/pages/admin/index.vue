@@ -191,26 +191,22 @@ const recoveryCards = computed(() => [
   {
     label: 'Indexable',
     value: metricValue('Indexable skills'),
-    icon: 'i-lucide-globe',
     help: 'Allowed into the skills sitemap.',
   },
   {
     label: 'Noindex',
     value: metricValue('Noindex skills'),
-    icon: 'i-lucide-eye-off',
     help: 'Kept reachable but out of search.',
   },
   {
     label: 'Coverage',
     value: metricValue('Index coverage %'),
     suffix: '%',
-    icon: 'i-lucide-percent',
     help: 'Share of registry rows indexable.',
   },
   {
     label: 'Stale scoring',
     value: metricValue('Stale scoring'),
-    icon: 'i-lucide-clock-alert',
     help: 'Needs indexability recompute.',
   },
 ])
@@ -264,16 +260,9 @@ const recoveryCards = computed(() => [
     <template v-else-if="data">
       <section class="rounded-lg border border-default bg-elevated p-5">
         <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-          <div class="flex items-center gap-2">
-            <UIcon
-              name="i-lucide-radar"
-              class="size-4 text-muted"
-              aria-hidden="true"
-            />
-            <h2 class="font-medium">
-              Corpus summary
-            </h2>
-          </div>
+          <h2 class="font-medium">
+            Corpus summary
+          </h2>
 
           <div class="grid gap-3 sm:grid-cols-3 xl:min-w-[520px]">
             <div class="rounded-md border border-default p-3">
@@ -331,23 +320,12 @@ const recoveryCards = computed(() => [
           :key="card.label"
           class="rounded-lg border border-default bg-elevated p-4"
         >
-          <div class="flex items-start justify-between gap-3">
-            <div>
-              <p class="text-sm text-muted">
-                {{ card.label }}
-              </p>
-              <p class="mt-3 text-2xl font-semibold">
-                {{ card.value.toLocaleString() }}{{ card.suffix ?? '' }}
-              </p>
-            </div>
-            <span class="flex size-9 items-center justify-center rounded-md bg-muted">
-              <UIcon
-                :name="card.icon"
-                class="size-4 text-muted"
-                aria-hidden="true"
-              />
-            </span>
-          </div>
+          <p class="text-sm text-muted">
+            {{ card.label }}
+          </p>
+          <p class="mt-3 font-mono text-2xl font-semibold tabular-nums">
+            {{ card.value.toLocaleString() }}{{ card.suffix ?? '' }}
+          </p>
           <p class="mt-2 text-xs text-dimmed">
             {{ card.help }}
           </p>
@@ -358,12 +336,7 @@ const recoveryCards = computed(() => [
         v-if="aiSpend"
         class="rounded-lg border border-default bg-elevated p-4"
       >
-        <div class="mb-4 flex items-center gap-2">
-          <UIcon
-            name="i-lucide-receipt"
-            class="size-4 text-muted"
-            aria-hidden="true"
-          />
+        <div class="mb-4 flex items-baseline gap-2">
           <h2 class="font-medium">
             AI batch spend
           </h2>
@@ -462,16 +435,9 @@ const recoveryCards = computed(() => [
 
       <section class="grid gap-4 lg:grid-cols-2">
         <div class="rounded-lg border border-default bg-elevated p-4">
-          <div class="mb-4 flex items-center gap-2">
-            <UIcon
-              name="i-lucide-shield-check"
-              class="size-4 text-muted"
-              aria-hidden="true"
-            />
-            <h2 class="font-medium">
-              Trust tiers
-            </h2>
-          </div>
+          <h2 class="mb-4 font-medium">
+            Trust tiers
+          </h2>
 
           <div
             v-if="!trustDistribution.length"
@@ -504,16 +470,9 @@ const recoveryCards = computed(() => [
         </div>
 
         <div class="rounded-lg border border-default bg-elevated p-4">
-          <div class="mb-4 flex items-center gap-2">
-            <UIcon
-              name="i-lucide-git-branch"
-              class="size-4 text-muted"
-              aria-hidden="true"
-            />
-            <h2 class="font-medium">
-              Trust sources
-            </h2>
-          </div>
+          <h2 class="mb-4 font-medium">
+            Trust sources
+          </h2>
 
           <div
             v-if="!trustSourceDistribution.length"
@@ -546,16 +505,9 @@ const recoveryCards = computed(() => [
         </div>
 
         <div class="rounded-lg border border-default bg-elevated p-4">
-          <div class="mb-4 flex items-center gap-2">
-            <UIcon
-              name="i-lucide-list-filter"
-              class="size-4 text-muted"
-              aria-hidden="true"
-            />
-            <h2 class="font-medium">
-              Index reasons
-            </h2>
-          </div>
+          <h2 class="mb-4 font-medium">
+            Index reasons
+          </h2>
 
           <div
             v-if="!data.reasonDistribution.length"
@@ -588,16 +540,9 @@ const recoveryCards = computed(() => [
         </div>
 
         <div class="rounded-lg border border-default bg-elevated p-4">
-          <div class="mb-4 flex items-center gap-2">
-            <UIcon
-              name="i-lucide-bar-chart-3"
-              class="size-4 text-muted"
-              aria-hidden="true"
-            />
-            <h2 class="font-medium">
-              Score distribution
-            </h2>
-          </div>
+          <h2 class="mb-4 font-medium">
+            Score distribution
+          </h2>
 
           <div
             v-if="!data.scoreDistribution.length"

@@ -117,7 +117,7 @@ const hasStatus = computed(() => Boolean(maturity || verifiedSummary || modified
         </p>
         <p
           v-if="lastSyncedDate"
-          class="mt-2 font-mono text-[10px] uppercase tracking-widest"
+          class="mt-2 font-mono text-xs tabular-nums"
           :class="stale ? 'text-amber-700 dark:text-amber-500' : 'text-muted'"
           :title="formatDateTitle(lastSyncedDate)"
         >
