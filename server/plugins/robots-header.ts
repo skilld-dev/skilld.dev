@@ -1,4 +1,5 @@
 import { setResponseHeader } from 'h3'
+import { definePlugin } from 'nitro'
 import { robotsFromHtml } from '#shared/robots-meta'
 
 /**
@@ -7,38 +8,41 @@ import { robotsFromHtml } from '#shared/robots-meta'
  * See `shared/robots-meta.ts` for why the header must not decide on its own.
  * A response with no robots meta tag keeps whatever header it already has.
  */
-export default defineNitroPlugin((nitroApp) => {
-  nitroApp.hooks.hook('ai-ready:page:markdown', ({ html, event }) => {
+export default definePlugin((nitroApp) => {
+  nitroApp.hooks?.hook('ai-ready:page:markdown', ({ html, event }) => {
     if (!event)
       return
     const directive = robotsFromHtml(html)
-    if (directive)
-      setResponseHeader(event, 'x-robots-tag', directive)
-  })
-
-  nitroApp.hooks.hook('render:html', (html, { event }) => {
-    const directive = robotsFromHtml(html.head.join(''))
     if (directive) {
       event.context._robotsHeaderDirective = directive
       setResponseHeader(event, 'x-robots-tag', directive)
     }
   })
 
-  nitroApp.hooks.hook('render:response', (response, { event }) => {
-    if (typeof response.body !== 'string')
+  nitroApp.hooks?.hook('render:html', (html, { event }) => {
+    const directive = robotsFromHtml(html.head.join(''))
+    if (directive)
+      event.context._robotsHeaderDirective = directive
+  })
+
+  nitroApp.hooks?.hook('render:response', (response, { event }) => {
+    if (event.context._robotsHeaderDirective || typeof response.body !== 'string')
       return
-    // Reuse the directive already extracted from `html.head` in `render:html`
-    // instead of regex-scanning the entire ~170 KB HTML response body twice.
-    let directive = event.context._robotsHeaderDirective as string | undefined
-    if (!directive) {
-      const headEnd = response.body.indexOf('</head>')
-      const headSlice = headEnd === -1 ? response.body : response.body.slice(0, headEnd)
-      directive = robotsFromHtml(headSlice) ?? undefined
-    }
-    if (directive) {
-      if (response.headers)
-        response.headers['x-robots-tag'] = directive
-      setResponseHeader(event, 'x-robots-tag', directive)
-    }
+    const headEnd = response.body.indexOf('</head>')
+    const head = headEnd === -1 ? response.body : response.body.slice(0, headEnd)
+    const directive = robotsFromHtml(head)
+    if (directive)
+      event.context._robotsHeaderDirective = directive
+  })
+
+  // Nitro merges the route-level header after rendering. Apply the page
+  // directive to the outgoing response once that merge has finished.
+  nitroApp.hooks?.hook('response', (response, event) => {
+    const directive = event.context._robotsHeaderDirective
+    if (typeof directive !== 'string')
+      return
+    const contentType = response.headers.get('content-type')?.split(';', 1)[0]
+    if (contentType === 'text/html' || contentType === 'text/markdown')
+      response.headers.set('x-robots-tag', directive)
   })
 })
