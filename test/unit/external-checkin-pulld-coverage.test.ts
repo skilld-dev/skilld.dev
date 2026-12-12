@@ -102,10 +102,19 @@ function mockD1SqlResponse(sql: string) {
 }
 
 describe('pulld daily check-in coverage', () => {
-  it('reads CI from PULLD_GITHUB_RUNS_SNAPSHOT_PATH without invoking gh', async () => {
-    const root = await setupStagedRepo()
+  it('reads CI from PULLD_GITHUB_RUNS_SNAPSHOT_PATH without invoking gh when all defined main workflows have verdicts', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'skilld-pulld-ci-complete-'))
+    roots.push(root)
+    await mkdir(join(root, '.github/workflows'), { recursive: true })
+    await writeFile(join(root, '.github/workflows/test.yml'), 'name: Test\non:\n  push:\n    branches: [main]\n')
+    await writeFile(join(root, '.github/workflows/deploy-cloudflare.yml'), 'name: Deploy to Cloudflare\non:\n  push:\n    branches: [main]\n')
+    await writeFile(join(root, '.github/workflows/post-deploy-checks.yml'), 'name: Post-deploy checks\non:\n  workflow_run:\n    workflows: [Deploy to Cloudflare]\n')
     const snapshotPath = join(root, 'pulld-github-runs.json')
-    await writeFile(snapshotPath, JSON.stringify(validSnapshot()))
+    await writeFile(snapshotPath, JSON.stringify(validSnapshot([
+      snapshotEntry({ id: 48920832600, name: 'Post-deploy checks', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:42:49Z', updated_at: '2026-12-12T02:44:00Z' }),
+      snapshotEntry({ id: 48920575409, name: 'Test', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:18Z', updated_at: '2026-12-12T02:42:00Z' }),
+      snapshotEntry({ id: 48920574850, name: 'Deploy to Cloudflare', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:17Z', updated_at: '2026-12-12T02:42:40Z' }),
+    ])))
 
     const { report } = await runExternalChecks([ciCheck], { required: [ciCheck.id] }, {
       rootDir: root,
@@ -125,6 +134,40 @@ describe('pulld daily check-in coverage', () => {
           { name: 'Post-deploy checks', state: { _tag: 'success' } },
           { name: 'Test', state: { _tag: 'success' } },
         ],
+      },
+    })
+  })
+
+  it('keeps CI coverage incomplete when an all-scoped or unobserved defined workflow lacks in-scope evidence', async () => {
+    const root = await setupStagedRepo()
+    const snapshotPath = join(root, 'pulld-github-runs.json')
+    // Even a passing main-branch entry for an all-scoped workflow (Pulld) cannot
+    // corroborate PR-branch verdicts, and Weekly social / Deploy Harness are absent.
+    await writeFile(snapshotPath, JSON.stringify(validSnapshot([
+      snapshotEntry({ id: 48932613729, name: 'Pulld', status: 'completed', conclusion: 'success', created_at: '2026-12-12T04:36:00Z', updated_at: '2026-12-12T04:36:10Z' }),
+      snapshotEntry({ id: 48920832600, name: 'Post-deploy checks', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:42:49Z', updated_at: '2026-12-12T02:44:00Z' }),
+      snapshotEntry({ id: 48920575409, name: 'Test', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:18Z', updated_at: '2026-12-12T02:42:00Z' }),
+      snapshotEntry({ id: 48920574850, name: 'Deploy to Cloudflare', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:17Z', updated_at: '2026-12-12T02:42:40Z' }),
+    ])))
+
+    const { report } = await runExternalChecks([ciCheck], { required: [ciCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: snapshotPath },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(report.coverage).toBe('incomplete')
+    expect(report.results[0]?.result).toMatchObject({
+      _tag: 'Warn',
+      coverage: 'incomplete',
+      evidence: {
+        source: 'pulld-snapshot',
+        workflows: expect.arrayContaining([
+          expect.objectContaining({ name: 'Deploy to Cloudflare', state: { _tag: 'success' } }),
+          expect.objectContaining({ name: 'Pulld', state: { _tag: 'missing' } }),
+          expect.objectContaining({ name: 'Weekly social', state: { _tag: 'missing' } }),
+        ]),
       },
     })
   })
@@ -149,6 +192,7 @@ describe('pulld daily check-in coverage', () => {
     expect(boundary.command).not.toHaveBeenCalled()
     expect(report.results[0]?.result).toMatchObject({
       _tag: 'Fail',
+      coverage: 'incomplete',
       evidence: {
         workflows: expect.arrayContaining([
           expect.objectContaining({ name: 'Weekly social', state: { _tag: 'failure', consecutiveFailures: 1 } }),
@@ -353,7 +397,7 @@ describe('pulld daily check-in coverage', () => {
               id: 'dep-1',
               created_on: '2026-12-12T02:42:30Z',
               versions: [{ percentage: 100, version_id: workerVersionId }],
-              annotations: { 'workers/message': 'deploy main' },
+              annotations: { 'workers/message': 'deploy main', 'workers/tag': DEPLOY_SHA },
             }],
           },
         })
@@ -375,7 +419,9 @@ describe('pulld daily check-in coverage', () => {
         NUXT_CHECKIN_TOKEN: 'checkin-secret',
         CLOUDFLARE_API_TOKEN: 'read-token',
         CLOUDFLARE_D1_API_TOKEN: 'd1-token',
-        CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
+        // A non-production CLOUDFLARE_ACCOUNT_ID in the environment must not
+        // redirect REST collectors away from the pinned production account.
+        CLOUDFLARE_ACCOUNT_ID: '00000000000000000000000000000000',
       },
       clock: () => NOW,
     })
@@ -458,6 +504,41 @@ describe('pulld daily check-in coverage', () => {
     expect(report.results[0]?.result).toEqual({
       _tag: 'Unavailable',
       reason: 'Cloudflare D1 returned HTTP 403: Authentication error',
+    })
+  })
+
+  it('leaves approxDeployedSha null in staged checkout when the Worker version has no SHA tag', async () => {
+    const root = await setupStagedRepo()
+    const snapshotPath = join(root, 'pulld-github-runs.json')
+    await writeFile(snapshotPath, JSON.stringify(validSnapshot()))
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      if (String(input) !== `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/workers/scripts/skilld-dev/deployments`)
+        throw new Error(`Unexpected fetch URL: ${String(input)}`)
+      return Response.json({
+        success: true,
+        errors: [],
+        result: {
+          deployments: [{
+            id: 'dep-2',
+            created_on: '2026-12-12T02:42:30Z',
+            versions: [{ percentage: 100, version_id: 'ver-untagged' }],
+            annotations: {},
+          }],
+        },
+      })
+    }))
+
+    const { report } = await runExternalChecks([deployCheck], { required: [deployCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: snapshotPath, CLOUDFLARE_API_TOKEN: 'read-token' },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(report.results[0]?.result).toMatchObject({
+      _tag: 'Pass',
+      evidence: { latest: { id: 'dep-2', versionId: 'ver-untagged', approxDeployedSha: null } },
     })
   })
 

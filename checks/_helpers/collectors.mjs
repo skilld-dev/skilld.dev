@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { readBoundedResponseText, runCheckCommand } from '@harlan-zw/nuxt-checkin/external'
 import { readCheckinGitHubSnapshot } from './github-snapshot.ts'
-import { ANALYTICS_ACCOUNT_TAG, buildCopyQuery, buildCopyTotalsQuery, buildWorkersQuery, carriesVerdict, collectWorkflowRuns, isMainSnapshotRequiredWorkflow, parseAnalyticsEngineResponse, parseD1Response, parseDeploymentsResponse, parseWorkersResponse, parseWorkflowName, parseWorkflowScope, resolveSnapshotDeployedSha, runListArgs, summarizeCopies, summarizeWorkflowRuns, workersWindow } from './observability.mjs'
+import { ANALYTICS_ACCOUNT_TAG, buildCopyQuery, buildCopyTotalsQuery, buildWorkersQuery, collectWorkflowRuns, parseAnalyticsEngineResponse, parseD1Response, parseDeploymentsResponse, parseWorkersResponse, parseWorkflowName, parseWorkflowScope, runListArgs, summarizeCopies, summarizeWorkflowRuns, workersWindow } from './observability.mjs'
 import { buildSignupQuery, summarizeSignupEvents } from './signup-analytics.ts'
 
 const resources = Object.fromEntries(['github-auth', 'github-snapshot', 'production-ref', 'git', 'deploy', 'ci', 'd1', 'workers', 'analytics'].map(key => [key, {}]))
@@ -67,14 +67,6 @@ function isStagedPulldCheckout(context) {
   return context.env.PULLD_GITHUB_RUNS_SNAPSHOT_PATH !== undefined && !existsSync(join(context.rootDir, '.git'))
 }
 
-function resolveCloudflareAccountId(env) {
-  const configured = typeof env.CLOUDFLARE_ACCOUNT_ID === 'string' ? env.CLOUDFLARE_ACCOUNT_ID.trim() : ''
-  const accountId = configured || ANALYTICS_ACCOUNT_TAG
-  if (!/^[a-f\d]{32}$/i.test(accountId))
-    throw new Error('Cloudflare account ID is invalid.')
-  return accountId
-}
-
 function uniqueTokens(values) {
   return values
     .map(value => typeof value === 'string' ? value.trim() : '')
@@ -85,8 +77,7 @@ async function listWorkerDeployments(context) {
   const token = uniqueTokens([context.env.CLOUDFLARE_API_TOKEN, context.env.CF_API_TOKEN])[0]
   if (!token)
     return JSON.parse(await cloudflare(context, ['workers', 'deployments', 'list', '--worker', PRODUCTION_WORKER])).deployments
-  const accountId = resolveCloudflareAccountId(context.env)
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${PRODUCTION_WORKER}/deployments`, {
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ANALYTICS_ACCOUNT_TAG}/workers/scripts/${PRODUCTION_WORKER}/deployments`, {
     method: 'GET',
     redirect: 'error',
     signal: context.signal,
@@ -136,12 +127,12 @@ export function collectDeploy(context) {
     const deployments = await listWorkerDeployments(context)
     const latest = [...deployments].sort((a, b) => String(b.created_on).localeCompare(String(a.created_on)))[0]
     let approxDeployedSha = null
-    if (latest?.created_on) {
+    if (latest) {
       if (staged) {
-        const snapshot = await collectGitHubSnapshot(context)
-        approxDeployedSha = snapshot._tag === 'Available' ? resolveSnapshotDeployedSha(snapshot.runs, latest.created_on) : null
+        const tag = typeof latest.annotations?.['workers/tag'] === 'string' ? latest.annotations['workers/tag'].trim() : ''
+        approxDeployedSha = /^[a-f\d]{40}$/i.test(tag) ? tag : null
       }
-      else {
+      else if (latest.created_on) {
         approxDeployedSha = await run(context, 'git', ['rev-list', '-1', `--before=${latest.created_on}`, production.ref])
       }
     }
@@ -167,22 +158,22 @@ export function collectCI(context) {
     const directory = join(context.rootDir, '.github/workflows')
     const definitions = await Promise.all((await readdir(directory)).filter(file => /\.ya?ml$/.test(file)).map(async (file) => {
       const source = await readFile(join(directory, file), 'utf8')
-      return { name: parseWorkflowName(source), scope: parseWorkflowScope(source), snapshotRequired: isMainSnapshotRequiredWorkflow(source) }
+      return { name: parseWorkflowName(source), scope: parseWorkflowScope(source) }
     }))
+    const scopes = new Map(definitions.filter(workflow => workflow.name).map(workflow => [workflow.name, workflow.scope]))
+    const names = [...scopes.keys()].sort()
     if (snapshot._tag === 'Available') {
-      const requiredNames = definitions.filter(workflow => workflow.name && workflow.snapshotRequired).map(workflow => workflow.name)
-      const fallbackMainNames = definitions.filter(workflow => workflow.name && workflow.scope === 'main').map(workflow => workflow.name)
-      const observedVerdictNames = snapshot.runs.filter(carriesVerdict).map(run => run.workflowName)
-      const targetNames = [...new Set([...(requiredNames.length ? requiredNames : fallbackMainNames), ...observedVerdictNames])].sort()
+      // A main-branch snapshot cannot corroborate event-only workflows scoped to
+      // all branches (such as PR-triggered Pulld runs), so keep every defined
+      // workflow in the summary and restrict snapshot rows to main-scoped ones.
+      const mainRows = snapshot.runs.filter(run => scopes.get(run.workflowName) === 'main')
       return {
-        workflows: summarizeWorkflowRuns(snapshot.runs, targetNames),
+        workflows: summarizeWorkflowRuns(mainRows, names),
         recent: snapshot.runs.slice(0, 10),
         source: 'pulld-snapshot',
         truncated: snapshot.truncated,
       }
     }
-    const scopes = new Map(definitions.filter(workflow => workflow.name).map(workflow => [workflow.name, workflow.scope]))
-    const names = [...scopes.keys()].sort()
     // Paging goes through collectWorkflowRuns so the re-fetch decision shares
     // carriesVerdict with the classifier. An inline predicate here had drifted
     // from it: a full page of cancelled queue-mates satisfied
@@ -236,11 +227,10 @@ export function collectD1(context) {
           throw new Error('D1 query did not succeed.')
         return output[0].results ?? []
       }
-      const accountId = resolveCloudflareAccountId(context.env)
       const candidates = activeD1Token ? [activeD1Token] : d1Tokens
       let lastReason = 'Cloudflare D1 query did not succeed.'
       for (const token of candidates) {
-        const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${PRODUCTION_D1_DATABASE_ID}/query`, {
+        const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ANALYTICS_ACCOUNT_TAG}/d1/database/${PRODUCTION_D1_DATABASE_ID}/query`, {
           method: 'POST',
           redirect: 'error',
           signal: context.signal,

@@ -259,48 +259,6 @@ export function parseWorkflowScope(source) {
 }
 
 /**
- * Whether a workflow runs on normal pushes to `main` (or post-deploy
- * `workflow_run`) and must appear in a bounded main-branch snapshot.
- */
-export function isMainSnapshotRequiredWorkflow(source) {
-  if (parseWorkflowScope(source) !== 'main')
-    return false
-  const on = parse(source)?.on
-  if (!on)
-    return false
-  if (typeof on === 'string')
-    return on === 'push' || on === 'workflow_run'
-  if (Array.isArray(on))
-    return on.includes('push') || on.includes('workflow_run')
-  if (typeof on === 'object') {
-    if ('workflow_run' in on)
-      return true
-    if ('push' in on) {
-      const push = on.push
-      const hasPathAllowlist = Boolean(push && typeof push === 'object' && Array.isArray(push.paths) && push.paths.length > 0)
-      return !hasPathAllowlist
-    }
-  }
-  return false
-}
-
-/**
- * Resolve the deployed commit SHA from a main-branch workflow runs snapshot.
- * Prefers the newest successful `Deploy to Cloudflare` run created at or before
- * the Worker deployment timestamp, then falls back to any main run at or before it.
- */
-export function resolveSnapshotDeployedSha(runs, deployedAt) {
-  if (!Array.isArray(runs) || runs.length === 0)
-    return null
-  const deployedMs = deployedAt ? Date.parse(deployedAt) : Number.NaN
-  const eligible = Number.isFinite(deployedMs)
-    ? runs.filter(run => Date.parse(run.createdAt) <= deployedMs)
-    : runs
-  const deployRun = eligible.find(run => run.workflowName === 'Deploy to Cloudflare' && run.status === 'completed' && run.conclusion === 'success')
-  return deployRun?.headSha ?? eligible[0]?.headSha ?? null
-}
-
-/**
  * Fetch enough runs per workflow that `summarizeWorkflowRuns` can reach the last
  * verdict. `listRuns(name, limit)` returns that workflow's runs, newest first,
  * and may be synchronous or return a promise.
