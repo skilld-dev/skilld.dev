@@ -160,6 +160,7 @@ type AnthropicContentBlock = AnthropicTextBlock | AnthropicToolUseBlock | Anthro
 export interface AnthropicMessagesRequest {
   model: string
   max_tokens: number
+  thinking: { type: 'disabled' }
   system?: string
   messages: Array<{ role: 'user' | 'assistant', content: string | AnthropicContentBlock[] }>
   tools?: Array<{ name: string, description: string, input_schema: Record<string, unknown> }>
@@ -239,6 +240,9 @@ export function toAnthropicMessagesRequest(
   const payload: AnthropicMessagesRequest = {
     model,
     max_tokens: request.max_completion_tokens,
+    // Claude Haiku 5.5 enables adaptive thinking by default, which can spend a
+    // tight max_tokens budget on thinking blocks and emit no text block.
+    thinking: { type: 'disabled' },
     messages,
   }
   if (systemParts.length > 0)
