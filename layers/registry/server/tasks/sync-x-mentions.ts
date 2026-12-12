@@ -131,6 +131,7 @@ export default defineScheduledTask({
         reconciledIndexed: reconciled.indexed,
         reconciledEmpty: reconciled.empty,
         reconciledRetried: reconciled.retried,
+        reconciledRetriedPurpose: reconciled.retriedPurpose,
         reconciledHeldPurpose: reconciled.heldPurpose,
         reconcileStalled: reconciled.stalled,
         announced: announcement.announced,
