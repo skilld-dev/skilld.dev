@@ -7,6 +7,7 @@ import pkg from './package.json' with { type: 'json' }
 import { dependencyPluginCompat } from './scripts/lib/dependency-plugin-compat.ts'
 import { withBuildAssetMissFallthrough } from './scripts/lib/static-asset-fallthrough.ts'
 import { externalCheckin } from './shared/checkin-external.ts'
+import { disableEntryDynamicPrefetch, limitPreloadToEagerChunks } from './shared/deferred-prefetch.ts'
 import { iconifyCollections } from './shared/icon-collections.ts'
 import { REGISTRY_SKILL } from './shared/llms-txt.ts'
 import { SENTRY_DSN, sentryRelease, sentryReportingEnabled } from './shared/sentry.ts'
@@ -47,6 +48,10 @@ export default defineNuxtConfig({
   extends: ['./layers/admin', './layers/artifact-delivery', './layers/identity', './layers/registry', './layers/marketing', './layers/mcp'],
 
   hooks: {
+    'build:manifest': (manifest) => {
+      disableEntryDynamicPrefetch(manifest)
+      limitPreloadToEagerChunks(manifest)
+    },
     'nitro:config': (nitroConfig) => {
       // Cloudflare serves existing files before the Worker. Let misses enter
       // Nitro so its build-asset route can return a non-cacheable 404.
