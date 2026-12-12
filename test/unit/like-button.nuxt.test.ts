@@ -108,13 +108,13 @@ describe('likeButton toggle semantics', () => {
     wrapper.unmount()
   })
 
-  it('exposes pressed state and an action-specific label that follows the like', async () => {
+  it('keeps the visible count and action in the accessible name when toggled', async () => {
     const wrapper = await mountSuspended(LikeButton, { props: { ...skill, count: 4 } })
     await flushPromises()
 
     const button = wrapper.get('button')
     expect(button.attributes('aria-pressed')).toBe('false')
-    expect(button.attributes('aria-label')).toBe('Like nuxt')
+    expect(button.attributes('aria-label')).toBe('4 likes. Like nuxt')
     expect(button.text()).toContain('4')
 
     mutation = { _tag: 'ok', likeCount: 5 }
@@ -122,7 +122,7 @@ describe('likeButton toggle semantics', () => {
     await flushPromises()
 
     expect(button.attributes('aria-pressed')).toBe('true')
-    expect(button.attributes('aria-label')).toBe('Unlike nuxt')
+    expect(button.attributes('aria-label')).toBe('5 likes. Unlike nuxt')
     expect(button.text()).toContain('5')
 
     wrapper.unmount()
@@ -145,7 +145,7 @@ describe('likeButton toggle semantics', () => {
 
   it('shows account benefits before OAuth and carries the selected Skill from a listing', async () => {
     loggedIn.value = false
-    const wrapper = await mountSuspended(LikeButton, { props: { ...skill, count: 2 } })
+    const wrapper = await mountSuspended(LikeButton, { props: { ...skill, count: 1 } })
     await flushPromises()
 
     const link = wrapper.get('a')
@@ -154,7 +154,7 @@ describe('likeButton toggle semantics', () => {
     expect(new URL(href, 'https://skilld.dev').pathname).toBe('/login')
     expect(new URL(href, 'https://skilld.dev').searchParams.get('action')).toBe('like-skill')
     expect(new URL(href, 'https://skilld.dev').searchParams.get('return_to')).toBe('/gh/antfu/skills/nuxt')
-    expect(link.attributes('aria-label')).toBe('Like nuxt')
+    expect(link.attributes('aria-label')).toBe('1 like. Like nuxt')
 
     wrapper.unmount()
   })
@@ -181,6 +181,7 @@ describe('likeButton toggle semantics', () => {
     const placeholder = wrapper.get('button')
     expect(placeholder.attributes('disabled')).toBeDefined()
     expect(placeholder.text()).toContain('4')
+    expect(placeholder.attributes('aria-label')).toBe('4 likes. Like nuxt')
     expect(wrapper.find('a').exists()).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
 

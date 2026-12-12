@@ -42,9 +42,6 @@ export default defineCachedEventHandler(
     })
 
     setHeader(event, 'content-type', 'text/html; charset=utf-8')
-    // A preview of a mail-out is not a page we want ranking against the skill
-    // pages it links to, and it changes weekly.
-    setHeader(event, 'x-robots-tag', 'noindex, follow')
     return rendered.html
   },
   { maxAge: 3600, swr: true, name: 'weekly-preview-v3' },

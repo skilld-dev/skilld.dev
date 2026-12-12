@@ -148,7 +148,7 @@ async function decide(hold: Hold, decision: 'release' | 'reject') {
       variant="subtle"
       icon="i-lucide-scale"
       title="Admission checklist"
-      description="Release a repository when its skills are curated, generic, and written by the owner. Reject an aggregator dump. One dump can add many times the whole curated registry, which is the shape that suppressed the site in June 2026."
+      description="Release a repository when its skills are curated, generic, and written by the owner. Reject aggregator dumps."
     />
 
     <div
@@ -186,11 +186,9 @@ async function decide(hold: Hold, decision: 'release' | 'reject') {
 
     <section v-else aria-labelledby="discovery-holds-heading">
       <div class="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 id="discovery-holds-heading" class="text-xl font-semibold">
-            Waiting on a person
-          </h2>
-        </div>
+        <h2 id="discovery-holds-heading" class="text-xl font-semibold">
+          Waiting on a person
+        </h2>
         <div class="flex flex-wrap gap-2">
           <UBadge
             :label="`${oversizedCount} oversized`"
@@ -262,7 +260,7 @@ async function decide(hold: Hold, decision: 'release' | 'reject') {
               <p class="font-mono text-3xl tabular-nums">
                 {{ hold.skillCount?.toLocaleString() ?? '—' }}
               </p>
-              <p class="mt-1 font-mono text-xs uppercase tracking-widest text-muted">
+              <p class="data-label mt-1">
                 skills
               </p>
             </div>

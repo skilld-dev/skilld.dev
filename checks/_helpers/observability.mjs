@@ -1,3 +1,5 @@
+import { parse } from 'yaml'
+
 const PRODUCTION_REF = 'origin/main'
 const isMigration = file => /^\d.*\.sql$/.test(file)
 
@@ -201,23 +203,33 @@ const WORKFLOW_VERDICT_SAMPLE = 100
 const workflowRunFields = 'databaseId,workflowName,displayTitle,headSha,status,conclusion,createdAt,updatedAt,url'
 
 /**
- * The `gh run list` arguments every CI read must use. Scoped to `main` because
- * test.yml also runs on pull_request: an unscoped list let four PR branch
- * failures archive a broken main gate on 2026-09-10 while main's own Test run
- * on the deployed SHA passed. `workflow` is null for the recent feed.
+ * Production pages and their corroborating feed stay on main.
+ * Event workflows use all branches, including their deeper history reads.
+ * @param {string | null} workflow
+ * @param {number} limit
+ * @param {'main' | 'all'} scope
  */
-export function runListArgs(workflow, limit) {
+export function runListArgs(workflow, limit, scope = 'main') {
   return [
     'run',
     'list',
     ...(workflow ? ['--workflow', workflow] : []),
-    '--branch',
-    'main',
+    ...(scope === 'main' ? ['--branch', 'main'] : []),
     '--limit',
     String(limit),
     '--json',
     workflowRunFields,
   ]
+}
+
+/** @returns {'main' | 'all'} Branch scope for workflow evidence. */
+export function parseWorkflowScope(source) {
+  const on = parse(source)?.on
+  const events = typeof on === 'string' ? [on] : Array.isArray(on) ? on : Object.keys(on ?? {})
+  // Mixed production and event workflows keep production isolation.
+  // Missing trigger declarations also keep the conservative main scope.
+  const eventTriggers = ['pull_request', 'pull_request_target', 'pull_request_review', 'pull_request_review_comment', 'issue_comment', 'issues']
+  return events.length && events.every(event => eventTriggers.includes(event)) ? 'all' : 'main'
 }
 
 /**

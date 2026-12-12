@@ -307,6 +307,55 @@ it('reads production CI verdicts from main only', async () => {
   }
 })
 
+it.each([
+  { source: 'page', eventConclusion: 'success', mainConclusion: 'success' },
+  { source: 'feed', eventConclusion: 'success', mainConclusion: 'failure' },
+  { source: 'feed', eventConclusion: 'failure', mainConclusion: 'success' },
+  { source: 'deep', eventConclusion: 'success', mainConclusion: 'success' },
+])('collects $eventConclusion event verdicts from the $source without mixing production evidence', async ({ source, eventConclusion, mainConclusion }) => {
+  const root = await mkdtemp(join(tmpdir(), 'skilld-checkin-ci-scopes-'))
+  roots.push(root)
+  await mkdir(join(root, '.github/workflows'), { recursive: true })
+  await writeFile(join(root, '.github/workflows/test.yml'), 'name: Test\non: [push, pull_request]')
+  await writeFile(join(root, '.github/workflows/pulld.yml'), 'name: Pulld\non:\n  pull_request:\n  issues:\n  issue_comment:')
+  const row = (workflowName: string, databaseId: number, conclusion: string, headBranch: string) => ({
+    workflowName,
+    databaseId,
+    conclusion,
+    headBranch,
+    status: 'completed',
+  })
+  const productionSuccess = row('Test', 1, 'success', 'main')
+  const productionLatest = row('Test', 4, mainConclusion, 'main')
+  const prRun = row('Test', 5, mainConclusion === 'success' ? 'failure' : 'success', 'feature')
+  const eventLatest = row('Pulld', 3, eventConclusion, 'feature')
+  const eventPrevious = row('Pulld', 2, eventConclusion === 'success' ? 'failure' : 'success', 'feature')
+  const skipped = Array.from({ length: 10 }, (_, index) => row('Pulld', 20 - index, 'skipped', 'feature'))
+  boundary.command.mockImplementation(async (_context, _command: string, args: string[]) => {
+    const mainOnly = args.includes('--branch')
+    const workflow = args.includes('--workflow') ? args[args.indexOf('--workflow') + 1] : null
+    let rows
+    if (workflow === 'Test')
+      rows = mainOnly ? [productionSuccess] : [prRun, productionLatest, productionSuccess]
+    else if (workflow === 'Pulld')
+      rows = mainOnly ? [] : source === 'feed' ? [eventPrevious] : source === 'deep' ? [...skipped, eventLatest] : [eventLatest]
+    else
+      rows = mainOnly ? [productionLatest] : source === 'feed' ? [prRun, eventLatest] : [prRun]
+    const limit = Number(args[args.indexOf('--limit') + 1])
+    return { _tag: 'Ok', stdout: JSON.stringify(rows.slice(0, limit)), stderr: '' }
+  })
+
+  const { report } = await runExternalChecks([ciCheck], { required: [ciCheck.id] }, { rootDir: root, env: {} })
+
+  expect(report.results.find(check => check.id === 'skilld.ci')?.result).toMatchObject({
+    _tag: eventConclusion === 'failure' || mainConclusion === 'failure' ? 'Fail' : 'Pass',
+    evidence: { workflows: [
+      { name: 'Pulld', latestCompletedRun: { databaseId: 3 }, state: { _tag: eventConclusion } },
+      { name: 'Test', latestCompletedRun: { databaseId: 4 }, state: { _tag: mainConclusion } },
+    ] },
+  })
+})
+
 // GitHub's per-workflow `gh run list` intermittently serves a day-stale
 // snapshot: on 2026-09-30 the archive read the Deploy gate success while the
 // live gate had failed at 16:55Z on run 36747725607, and the same command

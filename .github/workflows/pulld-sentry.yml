@@ -1,0 +1,32 @@
+name: Pulld Sentry Check-in
+
+on:
+  schedule:
+    - cron: '20 22 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: pulld-sentry-checkin
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+
+jobs:
+  sentry:
+    uses: harlan-zw/pulld/.github/workflows/automations.yml@v0
+    with:
+      routine: sentry
+      script-env: |
+        SENTRY_ORG=harlan-zw
+        SENTRY_PROJECT=skilld
+      state-key: sentry-checkin
+      verify: pnpm test:run
+    secrets:
+      PULLD_APP_PRIVATE_KEY: ${{ secrets.PULLD_APP_PRIVATE_KEY }}
+      tool-secrets: |
+        SENTRY_AUTH_TOKEN=${{ secrets.PULLD_SENTRY_READ_TOKEN }}

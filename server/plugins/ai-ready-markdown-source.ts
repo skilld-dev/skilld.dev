@@ -1,3 +1,4 @@
+import type { H3Event } from 'h3'
 import type { SkillIndexInput } from '#layers/registry/server/utils/trending-admission'
 import { getQuery, setResponseHeader, setResponseStatus } from 'h3'
 import { composeAgentSkillMarkdown, composeSkillForkMarkdown } from '#layers/registry/server/utils/skill-agent-markdown'
@@ -71,7 +72,7 @@ export default defineNitroPlugin((nitroApp) => {
 
     if (identity && rows.results.length === 0) {
       setResponseStatus(context.event, 404)
-      setResponseHeader(context.event, 'x-robots-tag', 'noindex')
+      setMarkdownRobots(context.event, 'noindex')
       context.source = {
         markdown: `# Page not found\n\nNo Skill is available at \`${context.route}\`.\n\nTry one of these resources:\n\n- [Sitemap](https://skilld.dev/sitemap.xml)\n- [llms.txt](https://skilld.dev/llms.txt)\n`,
         title: 'Page not found',
@@ -85,7 +86,7 @@ export default defineNitroPlugin((nitroApp) => {
     const row = rows.results[0]!
     if (identity && row.source_resolved === 0) {
       setResponseStatus(context.event, 410)
-      setResponseHeader(context.event, 'x-robots-tag', 'noindex')
+      setMarkdownRobots(context.event, 'noindex')
       context.source = {
         markdown: `# ${row.display_name ?? row.name}\n\nThis Skill is no longer available because its upstream \`SKILL.md\` source was removed from \`${target.owner}/${target.repo}\`.\n`,
         title: row.display_name ?? row.name,
@@ -98,7 +99,7 @@ export default defineNitroPlugin((nitroApp) => {
       return
 
     // The source shortcut skips HTML, so repeat the same admission rule here.
-    setResponseHeader(context.event, 'x-robots-tag', isSkillIndexable(row) ? 'index,follow' : 'noindex,follow')
+    setMarkdownRobots(context.event, isSkillIndexable(row) ? 'index,follow' : 'noindex,follow')
 
     context.source = {
       markdown: getQuery(context.event).action === 'fork'
@@ -115,6 +116,11 @@ export default defineNitroPlugin((nitroApp) => {
     }
   })
 })
+
+function setMarkdownRobots(event: H3Event, directive: string) {
+  event.context._robotsHeaderDirective = directive
+  setResponseHeader(event, 'x-robots-tag', directive)
+}
 
 /**
  * The sync writes `assets` with JSON.stringify, so a parse failure is a broken

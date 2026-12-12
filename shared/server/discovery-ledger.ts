@@ -15,7 +15,9 @@
  *   submitted -> indexed     reconcileLedger, once the repo resolved a skill
  *   submitted -> empty       reconcileLedger, once the job finished with none
  *   submitted -> pending     reconcileLedger, parked for review when the
- *                            purpose gate held the submission job
+ *                            purpose gate held the submission job, or returned
+ *                            for retry when the classification died on AI
+ *                            gateway infrastructure
  *   any       -> rejected    a human, via the admin surface
  *
  * `rejected` and `gone` are terminal. Discovery updates counters on such a row
@@ -539,6 +541,12 @@ export interface ReconcileSummary {
    * only a named human decision can approve it.
    */
   heldPurpose: number
+  /**
+   * Returned to `pending` because the purpose classification died on
+   * Cloudflare AI gateway infrastructure (AiGateway 7005 billing), not on
+   * the repository, so a later run can classify it again.
+   */
+  retriedPurpose: number
 }
 
 /**
@@ -681,6 +689,45 @@ export async function reconcileLedger(input: {
     )
     .run()
 
+  // THE PURPOSE CLASSIFICATION CAN DIE ON AI INFRASTRUCTURE rather than on
+  // the repository. Dead-letter captured in production for ghost-brief/skills
+  // (2026-12-02T21:31Z run, 5 attempts, then failed_jobs):
+  //
+  //   AiGatewayError: 7005: Unified billing service unavailable
+  //     at Ai._parseError (cloudflare-internal:ai-api:220:24)
+  //     ...
+  //
+  // 7005 is the gateway's billing service being down, not a verdict about the
+  // repository, so the park branch above does not fit: no reviewer action
+  // exists, and releasing the hold would re-run into the same outage. The row
+  // returns to `pending` with `submitted_at` cleared, so the submit loop
+  // classifies it again once the gateway recovers, and it stops reporting as
+  // stalled in the meantime.
+  //
+  // A deterministic input error (7003) deliberately does not match: returning
+  // it to pending would re-enqueue the same rejection every reconcile run.
+  // The scheduler owns that burn instead, and the row stays stalled like any
+  // other unmatched dead-letter.
+  const retriedPurpose = await input.db
+    .prepare(
+      `UPDATE discovery_ledger SET status = 'pending', submitted_at = NULL
+       WHERE status = 'submitted'
+         AND EXISTS (
+           SELECT 1 FROM failed_jobs f
+           WHERE f.job_type = 'registry/repository-submission'
+             AND f.exception LIKE '%AiGatewayError: 7005:%'
+             AND LOWER(json_extract(f.payload, '$.owner')) = discovery_ledger.owner
+             AND LOWER(json_extract(f.payload, '$.repo')) = discovery_ledger.repo
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM skills s
+           WHERE s.owner = discovery_ledger.owner
+             AND s.repo = discovery_ledger.repo
+             AND s.source_resolved = 1
+         )`,
+    )
+    .run()
+
   const stalled = await input.db
     .prepare(
       `SELECT COUNT(*) AS n FROM discovery_ledger
@@ -696,6 +743,7 @@ export async function reconcileLedger(input: {
     empty: changedRows(empty),
     retried: changedRows(retried),
     heldPurpose: changedRows(heldPurpose),
+    retriedPurpose: changedRows(retriedPurpose),
     stalled: stalled?.n ?? 0,
   }
 }

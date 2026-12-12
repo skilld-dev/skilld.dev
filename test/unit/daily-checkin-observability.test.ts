@@ -9,6 +9,7 @@ import {
   parseAnalyticsEngineResponse,
   parseWorkersResponse,
   parseWorkflowName,
+  parseWorkflowScope,
   readMigrationState,
   refreshProductionRef,
   runListArgs,
@@ -219,13 +220,31 @@ describe('daily check-in observability', () => {
 
   // test.yml runs on every pull_request, so on 2026-09-10 four PR branch
   // failures were archived as a broken main gate while main's own Test run on
-  // the deployed SHA passed. Every `gh run list` the collector makes must be
-  // scoped to main, both the per-workflow pages and the recent feed.
-  it('scopes every gh run list to main so a PR failure cannot read as a main failure', () => {
+  // the deployed SHA passed. Production reads must remain scoped to main, including corroborating feeds.
+  it('scopes production reads to main so PR failures cannot replace production verdicts', () => {
     expect(runListArgs('Test', 10)).toEqual(expect.arrayContaining(['--workflow', 'Test', '--branch', 'main']))
     expect(runListArgs('Test', 100)).toEqual(expect.arrayContaining(['--limit', '100']))
     expect(runListArgs(null, 20)).toEqual(expect.arrayContaining(['--branch', 'main']))
     expect(runListArgs(null, 20)).not.toContain('--workflow')
+  })
+
+  it.each([
+    ['on: pull_request', 'all'],
+    ['on: [pull_request, issues]', 'all'],
+    ['on:\n  issue_comment:\n    types: [created]\n  pull_request_review_comment:', 'all'],
+    ['on: [push, pull_request]', 'main'],
+    ['on: [workflow_dispatch, pull_request]', 'main'],
+    ['on:\n  schedule:\n    - cron: "0 9 * * 1"', 'main'],
+    ['on: workflow_run', 'main'],
+    ['name: Test', 'main'],
+  ])('selects %s workflow scope as %s', (source, scope) => {
+    expect(parseWorkflowScope(source)).toBe(scope)
+  })
+
+  it('reads event workflow pages and corroborating feeds across branches', () => {
+    expect(runListArgs('Pulld', 10, 'all')).not.toContain('--branch')
+    expect(runListArgs('Pulld', 100, 'all')).toEqual(expect.arrayContaining(['--workflow', 'Pulld', '--limit', '100']))
+    expect(runListArgs(null, 20, 'all')).not.toContain('--branch')
   })
 
   it('surfaces every required workflow and preserves a failure behind an in-progress run', () => {
