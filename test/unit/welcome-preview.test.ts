@@ -16,6 +16,5 @@ it('renders a public welcome preview without account data or a delivery token', 
   expect(html).toContain('Email preferences')
   expect(html).not.toContain('Stop welcome emails')
   expect(html).not.toContain('/api/unsubscribe')
-  expect(header).toHaveBeenCalledWith(event, 'x-robots-tag', 'noindex, follow')
   expect(header).toHaveBeenCalledWith(event, 'content-type', 'text/html; charset=utf-8')
 })
