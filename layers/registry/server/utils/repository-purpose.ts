@@ -34,7 +34,7 @@ const REPOSITORY_PURPOSE_INSTRUCTIONS = 'What does this repository primarily pub
 export const repositoryPurposeEvidenceSchema = z.object({
   owner: z.string().min(1).max(100),
   repo: z.string().min(1).max(100),
-  sourceCommit: z.string().regex(/^[a-f0-9]{40}$/),
+  sourceCommit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
   description: z.string().max(1000).nullable(),
   readme: z.object({ path: z.string().max(300), content: z.string().max(6000) }).nullable(),
   treeComplete: z.boolean(),
