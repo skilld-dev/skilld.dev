@@ -59,7 +59,7 @@ const contributionSummary = computed(() => [
         class="community-contribution group"
       >
         <span class="flex items-center justify-between gap-4">
-          <span class="font-mono text-sm uppercase tracking-widest text-muted">
+          <span class="data-label">
             {{ creator.featured ? 'Featured collection' : 'Latest collection' }}
           </span>
           <UIcon
@@ -88,7 +88,6 @@ const contributionSummary = computed(() => [
               :key="`${skill.owner}/${skill.repo}/${skill.name}`"
               class="community-contribution__skill"
             >
-              <UIcon name="i-lucide-file-code-2" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
               <span class="truncate">{{ skill.displayName || skill.name }}</span>
             </li>
           </ul>
@@ -108,7 +107,7 @@ const contributionSummary = computed(() => [
       </NuxtLink>
 
       <section v-if="creator.topSkill" class="community-contribution community-contribution--skill" :aria-label="`Most starred skill by ${displayName}`">
-        <h3 class="font-mono text-sm uppercase tracking-widest text-muted">
+        <h3 class="data-label">
           Most starred skill
         </h3>
         <SkillCard

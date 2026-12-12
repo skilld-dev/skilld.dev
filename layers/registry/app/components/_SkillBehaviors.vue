@@ -87,7 +87,7 @@ function locationLabel(location: SkillBehaviorLocation): string {
               {{ behavior.label }}
               <span
                 v-if="behavior.tier === 'ask'"
-                class="font-mono text-[10px] uppercase tracking-wide text-default"
+                class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-default"
               >Needs approval</span>
             </p>
             <ul

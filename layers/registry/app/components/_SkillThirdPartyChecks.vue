@@ -77,7 +77,7 @@ const AUDIT_TONE_CLASS = {
               <span class="font-mono text-sm text-default">{{ auditOverview.label }}</span>
               <span
                 v-if="auditOverview.latestAuditedAt"
-                class="font-mono text-[10px] uppercase tracking-wide text-muted shrink-0"
+                class="data-label shrink-0"
               >{{ relativeDay(auditOverview.latestAuditedAt) }}</span>
             </span>
             <span class="mt-0.5 block text-xs text-muted leading-snug">
@@ -108,7 +108,7 @@ const AUDIT_TONE_CLASS = {
                 <span class="font-mono text-sm text-default">{{ a.provider }}</span>
                 <span
                   v-if="a.auditedAt"
-                  class="font-mono text-[10px] uppercase tracking-wide text-muted shrink-0"
+                  class="data-label shrink-0"
                 >{{ relativeDay(a.auditedAt) }}</span>
               </div>
               <p

@@ -55,9 +55,6 @@ const summaryMetrics = computed(() => {
       >
         Stats
       </h1>
-      <p class="mt-2 text-sm text-muted max-w-lg leading-relaxed">
-        Compare repository age, maintenance, stars, owners, and skill counts.
-      </p>
     </section>
 
     <USeparator />
@@ -87,7 +84,7 @@ const summaryMetrics = computed(() => {
           :key="m.label"
           class="rounded-lg border border-default p-4"
         >
-          <dt class="font-mono text-xs uppercase tracking-widest text-muted">
+          <dt class="data-label">
             {{ m.label }}
           </dt>
           <dd class="mt-1 font-mono text-2xl font-medium tabular-nums">
