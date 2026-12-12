@@ -101,7 +101,7 @@ export function collectGit(context) {
       const snapshot = await collectGitHubSnapshot(context)
       if (snapshot._tag !== 'Available')
         throw new Error(snapshot._tag === 'Unavailable' ? snapshot.reason : 'Pulld GitHub workflow runs snapshot is unavailable.')
-      const head = snapshot.runs[0]?.headSha ?? null
+      const head = snapshot.branchHeadSha ?? snapshot.runs[0]?.headSha ?? null
       if (!head)
         throw new Error('Main branch head SHA is unavailable in the Pulld GitHub snapshot.')
       return {
@@ -156,23 +156,69 @@ export function collectCI(context) {
     if (snapshot._tag === 'Unavailable')
       throw new Error(snapshot.reason)
     const directory = join(context.rootDir, '.github/workflows')
-    const definitions = await Promise.all((await readdir(directory)).filter(file => /\.ya?ml$/.test(file)).map(async (file) => {
+    const definitions = (await Promise.all((await readdir(directory)).filter(file => /\.ya?ml$/.test(file)).map(async (file) => {
       const source = await readFile(join(directory, file), 'utf8')
-      return { name: parseWorkflowName(source), scope: parseWorkflowScope(source) }
-    }))
-    const scopes = new Map(definitions.filter(workflow => workflow.name).map(workflow => [workflow.name, workflow.scope]))
+      return { name: parseWorkflowName(source), path: `.github/workflows/${file}`, scope: parseWorkflowScope(source) }
+    }))).filter(workflow => workflow.name)
+    const workflowsByName = new Map(definitions.map(workflow => [workflow.name, workflow]))
+    const scopes = new Map(definitions.map(workflow => [workflow.name, workflow.scope]))
     const names = [...scopes.keys()].sort()
     if (snapshot._tag === 'Available') {
-      // Preserve every observed run (including failures for event-only workflows)
-      // while recording that a main-branch snapshot omits non-main branch runs
-      // for workflows scoped to all branches.
+      // Preserve every observed run (including failures for event-only workflows),
+      // fold in multi-branch latestByWorkflow verdicts for all-scoped workflows
+      // and main-branch fallbacks for older main-scoped workflows, and keep
+      // coverage incomplete whenever latestByWorkflow is unavailable, truncated,
+      // or omits a defined all-scoped workflow.
       const unscopedWorkflows = names.filter(name => scopes.get(name) === 'all')
+      const latestVerdicts = snapshot.latestByWorkflow
+      const byPath = latestVerdicts._tag === 'Available'
+        ? new Map(latestVerdicts.entries.map(entry => [entry.path, entry]))
+        : new Map()
+      const byName = latestVerdicts._tag === 'Available'
+        ? new Map(latestVerdicts.entries.map(entry => [entry.name, entry]))
+        : new Map()
+
+      const matchedUnscoped = new Set()
+      const runs = []
+      for (const name of names) {
+        const workflow = workflowsByName.get(name)
+        const candidates = new Map()
+        for (const run of snapshot.runs) {
+          if (run.workflowName === name)
+            candidates.set(run.databaseId, run)
+        }
+        const verdict = latestVerdicts._tag === 'Available'
+          ? (byPath.get(workflow.path) ?? byName.get(name) ?? null)
+          : null
+        if (verdict) {
+          if (workflow.scope === 'all')
+            matchedUnscoped.add(name)
+          for (const run of [verdict.latestNonSkipped, verdict.latest]) {
+            if (!run)
+              continue
+            if (workflow.scope === 'main' && run.headBranch !== 'main')
+              continue
+            candidates.set(run.databaseId, { ...run, workflowName: name })
+          }
+        }
+        const sorted = [...candidates.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.databaseId - a.databaseId)
+        runs.push(...sorted)
+      }
+
+      const missingUnscoped = unscopedWorkflows.filter(name => !matchedUnscoped.has(name))
+      const incompleteReason = latestVerdicts._tag === 'Unavailable'
+        ? `Multi-branch workflow verdicts are unavailable: ${latestVerdicts.reason}`
+        : missingUnscoped.length
+          ? `Main-branch snapshot omits non-main runs for: ${missingUnscoped.join(', ')}.`
+          : undefined
+      const truncated = snapshot.truncated || (latestVerdicts._tag === 'Available' && latestVerdicts.truncated)
+
       return {
-        workflows: summarizeWorkflowRuns(snapshot.runs, names),
+        workflows: summarizeWorkflowRuns(runs, names),
         recent: snapshot.runs.slice(0, 10),
         source: 'pulld-snapshot',
-        truncated: snapshot.truncated,
-        ...(unscopedWorkflows.length ? { incompleteReason: `Main-branch snapshot omits non-main runs for: ${unscopedWorkflows.join(', ')}.` } : {}),
+        truncated,
+        ...(incompleteReason ? { incompleteReason } : {}),
       }
     }
     // Paging goes through collectWorkflowRuns so the re-fetch decision shares

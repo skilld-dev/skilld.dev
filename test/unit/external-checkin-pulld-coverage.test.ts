@@ -44,6 +44,36 @@ function snapshotEntry(overrides: Record<string, unknown> = {}) {
   }
 }
 
+function verdictRun(overrides: Record<string, unknown> = {}) {
+  const id = typeof overrides.id === 'number' ? overrides.id : 48940000001
+  return {
+    id,
+    name: 'Pulld',
+    head_branch: 'feat/pr-1',
+    head_sha: HEAD_SHA,
+    event: 'pull_request',
+    status: 'completed',
+    conclusion: 'success',
+    created_at: '2026-12-12T04:30:00Z',
+    updated_at: '2026-12-12T04:31:00Z',
+    html_url: `https://github.com/skilld-dev/skilld.dev/actions/runs/${id}`,
+    ...overrides,
+  }
+}
+
+function verdictEntry(overrides: Record<string, unknown> = {}) {
+  const latest = 'latest' in overrides ? overrides.latest : verdictRun()
+  const latestNonSkipped = 'latestNonSkipped' in overrides ? overrides.latestNonSkipped : latest
+  return {
+    workflowId: 1001,
+    name: 'Pulld',
+    path: '.github/workflows/pulld.yml',
+    ...overrides,
+    latest,
+    latestNonSkipped,
+  }
+}
+
 function validSnapshot(entries = [
   snapshotEntry({ id: 48931711505, name: 'Pulld Daily Check-in', status: 'in_progress', conclusion: null, created_at: '2026-12-12T04:37:07Z', updated_at: '2026-12-12T04:38:00Z' }),
   snapshotEntry({ id: 48932613729, name: 'Pulld', status: 'completed', conclusion: 'skipped', created_at: '2026-12-12T04:36:00Z', updated_at: '2026-12-12T04:36:10Z' }),
@@ -251,6 +281,236 @@ describe('pulld daily check-in coverage', () => {
     expect(report.results[0]?.result).toMatchObject({ _tag: 'Warn', coverage: 'incomplete' })
   })
 
+  it('achieves complete CI coverage using latestByWorkflow for all-scoped workflows and older main workflows', async () => {
+    const root = await setupStagedRepo()
+    const snapshotPath = join(root, 'pulld-github-runs.json')
+    const prRun = verdictRun({ id: 48940100001, name: 'Pulld review #99', head_branch: 'feat/pr-99', event: 'pull_request', conclusion: 'success' })
+    const weeklyRun = verdictRun({ id: 48910000001, name: 'Weekly social', head_branch: 'main', event: 'schedule', conclusion: 'success', created_at: '2026-12-08T09:00:00Z', updated_at: '2026-12-08T09:05:00Z' })
+    const harnessRun = verdictRun({ id: 48905000001, name: 'Deploy Harness', head_branch: 'main', event: 'push', conclusion: 'success', created_at: '2026-12-07T02:00:00Z', updated_at: '2026-12-07T02:10:00Z' })
+    const prevCheckinRun = verdictRun({ id: 48920000001, name: 'Pulld Daily Check-in', head_branch: 'main', event: 'schedule', conclusion: 'success', created_at: '2026-12-11T20:40:00Z', updated_at: '2026-12-11T20:45:00Z' })
+    const currentCheckinRun = verdictRun({ id: 48931711505, name: 'Pulld Daily Check-in', head_branch: 'main', event: 'schedule', status: 'in_progress', conclusion: null, created_at: '2026-12-12T04:37:07Z', updated_at: '2026-12-12T04:38:00Z' })
+
+    await writeFile(snapshotPath, JSON.stringify(validSnapshot([
+      snapshotEntry({ id: 48931711505, name: 'Pulld Daily Check-in', status: 'in_progress', conclusion: null, created_at: '2026-12-12T04:37:07Z', updated_at: '2026-12-12T04:38:00Z' }),
+      snapshotEntry({ id: 48920832600, name: 'Post-deploy checks', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:42:49Z', updated_at: '2026-12-12T02:44:00Z' }),
+      snapshotEntry({ id: 48920575409, name: 'Test', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:18Z', updated_at: '2026-12-12T02:42:00Z' }),
+      snapshotEntry({ id: 48920574850, name: 'Deploy to Cloudflare', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:17Z', updated_at: '2026-12-12T02:42:40Z' }),
+    ], {
+      latestByWorkflow: {
+        _tag: 'Available',
+        truncated: false,
+        entries: [
+          verdictEntry({ workflowId: 1001, name: 'Pulld', path: '.github/workflows/pulld.yml', latest: prRun, latestNonSkipped: prRun }),
+          verdictEntry({ workflowId: 1002, name: 'Weekly social', path: '.github/workflows/weekly-social.yml', latest: weeklyRun, latestNonSkipped: weeklyRun }),
+          verdictEntry({ workflowId: 1003, name: 'Deploy Harness', path: '.github/workflows/deploy-harness.yml', latest: harnessRun, latestNonSkipped: harnessRun }),
+          verdictEntry({ workflowId: 1004, name: 'Pulld Daily Check-in', path: '.github/workflows/pulld-daily-checkin.yml', latest: currentCheckinRun, latestNonSkipped: prevCheckinRun }),
+        ],
+      },
+    })))
+
+    const { report } = await runExternalChecks([ciCheck], { required: [ciCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: snapshotPath },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(report.coverage).toBe('complete')
+    expect(report.results[0]?.result).toMatchObject({
+      _tag: 'Pass',
+      evidence: {
+        source: 'pulld-snapshot',
+        truncated: false,
+        workflows: expect.arrayContaining([
+          expect.objectContaining({ name: 'Deploy Harness', latestCompletedRun: expect.objectContaining({ databaseId: 48905000001 }), state: { _tag: 'success' } }),
+          expect.objectContaining({ name: 'Pulld', latestCompletedRun: expect.objectContaining({ databaseId: 48940100001 }), state: { _tag: 'success' } }),
+          expect.objectContaining({ name: 'Pulld Daily Check-in', state: { _tag: 'pending', consecutiveFailures: 0, previousConclusion: 'success' } }),
+          expect.objectContaining({ name: 'Weekly social', latestCompletedRun: expect.objectContaining({ databaseId: 48910000001 }), state: { _tag: 'success' } }),
+        ]),
+      },
+    })
+  })
+
+  it('surfaces a failing all-scoped workflow verdict from latestByWorkflow with complete coverage', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'skilld-pulld-ci-verdict-fail-'))
+    roots.push(root)
+    await mkdir(join(root, '.github/workflows'), { recursive: true })
+    await writeFile(join(root, '.github/workflows/test.yml'), 'name: Test\non:\n  push:\n    branches: [main]\n')
+    await writeFile(join(root, '.github/workflows/pulld.yml'), 'name: Pulld\non:\n  pull_request:\n  issues:\n  issue_comment:\n')
+    const snapshotPath = join(root, 'pulld-github-runs.json')
+    const failedPrRun = verdictRun({ id: 48940200001, head_branch: 'fix/broken', conclusion: 'failure' })
+    await writeFile(snapshotPath, JSON.stringify(validSnapshot([
+      snapshotEntry({ id: 48920575409, name: 'Test', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:18Z', updated_at: '2026-12-12T02:42:00Z' }),
+    ], {
+      latestByWorkflow: {
+        _tag: 'Available',
+        truncated: false,
+        entries: [
+          verdictEntry({ workflowId: 1001, name: 'Pulld', path: '.github/workflows/pulld.yml', latest: failedPrRun, latestNonSkipped: failedPrRun }),
+        ],
+      },
+    })))
+
+    const { report } = await runExternalChecks([ciCheck], { required: [ciCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: snapshotPath },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(report.coverage).toBe('complete')
+    expect(report.results[0]?.result).toMatchObject({
+      _tag: 'Fail',
+      evidence: {
+        workflows: [
+          expect.objectContaining({ name: 'Pulld', latestCompletedRun: expect.objectContaining({ databaseId: 48940200001 }), state: { _tag: 'failure', consecutiveFailures: 1 } }),
+          expect.objectContaining({ name: 'Test', state: { _tag: 'success' } }),
+        ],
+      },
+    })
+  })
+
+  it.each([
+    { verdictConclusion: 'success', expectedTag: 'Pass', expectedState: { _tag: 'success' } },
+    { verdictConclusion: 'failure', expectedTag: 'Fail', expectedState: { _tag: 'failure', consecutiveFailures: 1 } },
+  ])('reads through a skipped latest run via latestNonSkipped ($verdictConclusion)', async ({ verdictConclusion, expectedTag, expectedState }) => {
+    const root = await mkdtemp(join(tmpdir(), 'skilld-pulld-ci-verdict-skip-'))
+    roots.push(root)
+    await mkdir(join(root, '.github/workflows'), { recursive: true })
+    await writeFile(join(root, '.github/workflows/test.yml'), 'name: Test\non:\n  push:\n    branches: [main]\n')
+    await writeFile(join(root, '.github/workflows/pulld.yml'), 'name: Pulld\non:\n  pull_request:\n  issues:\n  issue_comment:\n')
+    const snapshotPath = join(root, 'pulld-github-runs.json')
+    const skippedRun = verdictRun({ id: 48940300002, head_branch: 'feat/pr-2', conclusion: 'skipped', created_at: '2026-12-12T04:35:00Z', updated_at: '2026-12-12T04:35:05Z' })
+    const nonSkippedRun = verdictRun({ id: 48940300001, head_branch: 'feat/pr-1', conclusion: verdictConclusion, created_at: '2026-12-12T04:20:00Z', updated_at: '2026-12-12T04:21:00Z' })
+    await writeFile(snapshotPath, JSON.stringify(validSnapshot([
+      snapshotEntry({ id: 48920575409, name: 'Test', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:18Z', updated_at: '2026-12-12T02:42:00Z' }),
+    ], {
+      latestByWorkflow: {
+        _tag: 'Available',
+        truncated: false,
+        entries: [
+          verdictEntry({ workflowId: 1001, name: 'Pulld', path: '.github/workflows/pulld.yml', latest: skippedRun, latestNonSkipped: nonSkippedRun }),
+        ],
+      },
+    })))
+
+    const { report } = await runExternalChecks([ciCheck], { required: [ciCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: snapshotPath },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(report.coverage).toBe('complete')
+    expect(report.results[0]?.result).toMatchObject({
+      _tag: expectedTag,
+      evidence: {
+        workflows: [
+          expect.objectContaining({
+            name: 'Pulld',
+            latestRun: expect.objectContaining({ databaseId: 48940300002 }),
+            latestCompletedRun: expect.objectContaining({ databaseId: 48940300001 }),
+            state: expectedState,
+          }),
+          expect.objectContaining({ name: 'Test', state: { _tag: 'success' } }),
+        ],
+      },
+    })
+  })
+
+  it('ignores non-main runs in latestByWorkflow for main-scoped workflows', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'skilld-pulld-ci-main-isolation-'))
+    roots.push(root)
+    await mkdir(join(root, '.github/workflows'), { recursive: true })
+    await writeFile(join(root, '.github/workflows/test.yml'), 'name: Test\non:\n  push:\n    branches: [main]\n  pull_request:\n')
+    await writeFile(join(root, '.github/workflows/deploy-harness.yml'), 'name: Deploy Harness\non:\n  push:\n    branches: [main]\n')
+    const snapshotPath = join(root, 'pulld-github-runs.json')
+    const prFailure = verdictRun({ id: 48940400002, name: 'Test', head_branch: 'feat/broken-pr', conclusion: 'failure', created_at: '2026-12-12T04:36:00Z' })
+    const nonMainHarness = verdictRun({ id: 48940400001, name: 'Deploy Harness', head_branch: 'feat/harness-pr', conclusion: 'success', created_at: '2026-12-12T04:30:00Z' })
+    await writeFile(snapshotPath, JSON.stringify(validSnapshot([
+      snapshotEntry({ id: 48920575409, name: 'Test', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:18Z', updated_at: '2026-12-12T02:42:00Z' }),
+    ], {
+      latestByWorkflow: {
+        _tag: 'Available',
+        truncated: false,
+        entries: [
+          verdictEntry({ workflowId: 2001, name: 'Test', path: '.github/workflows/test.yml', latest: prFailure, latestNonSkipped: prFailure }),
+          verdictEntry({ workflowId: 2002, name: 'Deploy Harness', path: '.github/workflows/deploy-harness.yml', latest: nonMainHarness, latestNonSkipped: nonMainHarness }),
+        ],
+      },
+    })))
+
+    const { report } = await runExternalChecks([ciCheck], { required: [ciCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: snapshotPath },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(report.coverage).toBe('incomplete')
+    expect(report.results[0]?.result).toMatchObject({
+      _tag: 'Warn',
+      coverage: 'incomplete',
+      evidence: {
+        workflows: [
+          expect.objectContaining({ name: 'Deploy Harness', state: { _tag: 'missing' } }),
+          expect.objectContaining({ name: 'Test', state: { _tag: 'success' } }),
+        ],
+      },
+    })
+  })
+
+  it.each([
+    {
+      label: 'Unavailable latestByWorkflow',
+      latestByWorkflow: { _tag: 'Unavailable', reason: 'GitHub workflows API returned HTTP 500.' },
+      expectedEvidence: { truncated: false, incompleteReason: 'Multi-branch workflow verdicts are unavailable: GitHub workflows API returned HTTP 500.' },
+    },
+    {
+      label: 'truncated latestByWorkflow',
+      latestByWorkflow: {
+        _tag: 'Available',
+        truncated: true,
+        entries: [verdictEntry()],
+      },
+      expectedEvidence: { truncated: true },
+    },
+    {
+      label: 'missing all-scoped entry in latestByWorkflow',
+      latestByWorkflow: {
+        _tag: 'Available',
+        truncated: false,
+        entries: [],
+      },
+      expectedEvidence: { truncated: false, incompleteReason: 'Main-branch snapshot omits non-main runs for: Pulld.' },
+    },
+  ])('preserves incomplete CI coverage when snapshot has $label', async ({ latestByWorkflow, expectedEvidence }) => {
+    const root = await mkdtemp(join(tmpdir(), 'skilld-pulld-ci-verdict-incomplete-'))
+    roots.push(root)
+    await mkdir(join(root, '.github/workflows'), { recursive: true })
+    await writeFile(join(root, '.github/workflows/test.yml'), 'name: Test\non:\n  push:\n    branches: [main]\n')
+    await writeFile(join(root, '.github/workflows/pulld.yml'), 'name: Pulld\non:\n  pull_request:\n  issues:\n  issue_comment:\n')
+    const snapshotPath = join(root, 'pulld-github-runs.json')
+    await writeFile(snapshotPath, JSON.stringify(validSnapshot([
+      snapshotEntry({ id: 48932613729, name: 'Pulld', status: 'completed', conclusion: 'success', created_at: '2026-12-12T04:36:00Z', updated_at: '2026-12-12T04:36:10Z' }),
+      snapshotEntry({ id: 48920575409, name: 'Test', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:18Z', updated_at: '2026-12-12T02:42:00Z' }),
+    ], { latestByWorkflow })))
+
+    const { report } = await runExternalChecks([ciCheck], { required: [ciCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: snapshotPath },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(report.coverage).toBe('incomplete')
+    expect(report.results[0]?.result).toMatchObject({
+      _tag: 'Warn',
+      coverage: 'incomplete',
+      evidence: expectedEvidence,
+    })
+  })
+
   it.each([
     { label: 'empty string', setup: async () => '' },
     { label: 'relative path', setup: async () => 'pulld-github-runs.json' },
@@ -382,6 +642,118 @@ describe('pulld daily check-in coverage', () => {
       setup: async (root: string) => {
         const path = join(root, 'entry-branch.json')
         await writeFile(path, JSON.stringify(validSnapshot([snapshotEntry({ head_branch: 'feat/other' })])))
+        return path
+      },
+    },
+    {
+      label: 'invalid branchHeadSha',
+      setup: async (root: string) => {
+        const path = join(root, 'bad-branch-sha.json')
+        await writeFile(path, JSON.stringify(validSnapshot(undefined, { branchHeadSha: 'not-a-sha' })))
+        return path
+      },
+    },
+    {
+      label: 'latestByWorkflow with wrong html_url',
+      setup: async (root: string) => {
+        const path = join(root, 'verdict-url.json')
+        await writeFile(path, JSON.stringify(validSnapshot(undefined, {
+          latestByWorkflow: {
+            _tag: 'Available',
+            truncated: false,
+            entries: [verdictEntry({ latest: verdictRun({ html_url: 'https://evil.example/actions/runs/48940000001' }) })],
+          },
+        })))
+        return path
+      },
+    },
+    {
+      label: 'latestByWorkflow with invalid head_sha',
+      setup: async (root: string) => {
+        const path = join(root, 'verdict-sha.json')
+        await writeFile(path, JSON.stringify(validSnapshot(undefined, {
+          latestByWorkflow: {
+            _tag: 'Available',
+            truncated: false,
+            entries: [verdictEntry({ latestNonSkipped: verdictRun({ head_sha: 'short' }) })],
+          },
+        })))
+        return path
+      },
+    },
+    {
+      label: 'latestByWorkflow with invalid status',
+      setup: async (root: string) => {
+        const path = join(root, 'verdict-status.json')
+        await writeFile(path, JSON.stringify(validSnapshot(undefined, {
+          latestByWorkflow: {
+            _tag: 'Available',
+            truncated: false,
+            entries: [verdictEntry({ latest: verdictRun({ status: 'bogus' }) })],
+          },
+        })))
+        return path
+      },
+    },
+    {
+      label: 'latestByWorkflow with invalid conclusion',
+      setup: async (root: string) => {
+        const path = join(root, 'verdict-conclusion.json')
+        await writeFile(path, JSON.stringify(validSnapshot(undefined, {
+          latestByWorkflow: {
+            _tag: 'Available',
+            truncated: false,
+            entries: [verdictEntry({ latest: verdictRun({ conclusion: 'bogus' }) })],
+          },
+        })))
+        return path
+      },
+    },
+    {
+      label: 'latestByWorkflow with non-positive workflowId',
+      setup: async (root: string) => {
+        const path = join(root, 'verdict-wf-id.json')
+        await writeFile(path, JSON.stringify(validSnapshot(undefined, {
+          latestByWorkflow: {
+            _tag: 'Available',
+            truncated: false,
+            entries: [verdictEntry({ workflowId: 0 })],
+          },
+        })))
+        return path
+      },
+    },
+    {
+      label: 'latestByWorkflow with duplicate workflowId',
+      setup: async (root: string) => {
+        const path = join(root, 'verdict-dup-id.json')
+        await writeFile(path, JSON.stringify(validSnapshot(undefined, {
+          latestByWorkflow: {
+            _tag: 'Available',
+            truncated: false,
+            entries: [
+              verdictEntry({ workflowId: 1001, path: '.github/workflows/a.yml' }),
+              verdictEntry({ workflowId: 1001, path: '.github/workflows/b.yml' }),
+            ],
+          },
+        })))
+        return path
+      },
+    },
+    {
+      label: 'latestByWorkflow with too many entries (>100)',
+      setup: async (root: string) => {
+        const path = join(root, 'verdict-many.json')
+        const entries = Array.from({ length: 101 }, (_, idx) => verdictEntry({
+          workflowId: idx + 1,
+          name: `W${idx}`,
+          path: `.github/workflows/w${idx}.yml`,
+          latest: null,
+          latestNonSkipped: null,
+        }))
+        await writeFile(path, JSON.stringify(validSnapshot(undefined, {
+          latestByWorkflow: { _tag: 'Available', truncated: false, entries },
+        })))
         return path
       },
     },
@@ -601,6 +973,40 @@ describe('pulld daily check-in coverage', () => {
     expect(boundary.command).not.toHaveBeenCalled()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(report.results[0]?.result._tag).toBe('Pass')
+  })
+
+  it('prefers validated branchHeadSha in skilld.git even when workflowRuns is empty or behind', async () => {
+    const root = await setupStagedRepo()
+    const newerSha = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+    const snapshotWithRunsPath = join(root, 'with-branch-sha.json')
+    await writeFile(snapshotWithRunsPath, JSON.stringify(validSnapshot(undefined, { branchHeadSha: newerSha })))
+
+    const { report: reportWithRuns } = await runExternalChecks([gitCheck], { required: [gitCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: snapshotWithRunsPath },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(reportWithRuns.results[0]?.result).toMatchObject({
+      _tag: 'Pass',
+      evidence: { branch: 'main', head: newerSha, productionRef: { ref: 'origin/main', source: 'pulld-snapshot', headSha: newerSha } },
+    })
+
+    const emptyRunsPath = join(root, 'empty-with-branch-sha.json')
+    await writeFile(emptyRunsPath, JSON.stringify(validSnapshot([], { branchHeadSha: newerSha })))
+
+    const { report: reportEmptyRuns } = await runExternalChecks([gitCheck], { required: [gitCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: emptyRunsPath },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(reportEmptyRuns.results[0]?.result).toMatchObject({
+      _tag: 'Pass',
+      evidence: { branch: 'main', head: newerSha, productionRef: { ref: 'origin/main', source: 'pulld-snapshot', headSha: newerSha } },
+    })
   })
 
   it('fails skilld.git closed when a staged Pulld snapshot contains zero runs', async () => {
