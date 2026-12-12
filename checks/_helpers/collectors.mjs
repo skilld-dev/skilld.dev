@@ -198,7 +198,9 @@ export function collectCI(context) {
               continue
             if (workflow.scope === 'main' && run.headBranch !== 'main')
               continue
-            candidates.set(run.databaseId, { ...run, workflowName: name })
+            const existing = candidates.get(run.databaseId)
+            if (!existing || Date.parse(run.updatedAt) > Date.parse(existing.updatedAt))
+              candidates.set(run.databaseId, { ...run, workflowName: name })
           }
         }
         const sorted = [...candidates.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.databaseId - a.databaseId)

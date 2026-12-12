@@ -512,6 +512,62 @@ describe('pulld daily check-in coverage', () => {
   })
 
   it.each([
+    {
+      label: 'newer updatedAt in main feed',
+      mainRun: { status: 'completed', conclusion: 'failure', updated_at: '2026-12-12T04:05:00Z' },
+      verdictRunOverrides: { status: 'completed', conclusion: 'success', updated_at: '2026-12-12T04:00:00Z' },
+      expectedTag: 'Fail',
+    },
+    {
+      label: 'tied updatedAt prefers main feed',
+      mainRun: { status: 'completed', conclusion: 'failure', updated_at: '2026-12-12T04:05:00Z' },
+      verdictRunOverrides: { status: 'completed', conclusion: 'success', updated_at: '2026-12-12T04:05:00Z' },
+      expectedTag: 'Fail',
+    },
+    {
+      label: 'newer updatedAt in latestByWorkflow',
+      mainRun: { status: 'in_progress', conclusion: null, updated_at: '2026-12-12T04:00:00Z' },
+      verdictRunOverrides: { status: 'completed', conclusion: 'failure', updated_at: '2026-12-12T04:05:00Z' },
+      expectedTag: 'Fail',
+    },
+  ])('keeps the newest observation when duplicate run IDs exist ($label)', async ({ mainRun, verdictRunOverrides, expectedTag }) => {
+    const root = await mkdtemp(join(tmpdir(), 'skilld-pulld-ci-dup-run-'))
+    roots.push(root)
+    await mkdir(join(root, '.github/workflows'), { recursive: true })
+    await writeFile(join(root, '.github/workflows/test.yml'), 'name: Test\non:\n  push:\n    branches: [main]\n')
+    const snapshotPath = join(root, 'pulld-github-runs.json')
+    const runId = 48920575409
+    const verdict = verdictRun({ id: runId, name: 'Test', head_branch: 'main', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:18Z', ...verdictRunOverrides })
+    await writeFile(snapshotPath, JSON.stringify(validSnapshot([
+      snapshotEntry({ id: runId, name: 'Test', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:18Z', ...mainRun }),
+    ], {
+      latestByWorkflow: {
+        _tag: 'Available',
+        truncated: false,
+        entries: [
+          verdictEntry({ workflowId: 2001, name: 'Test', path: '.github/workflows/test.yml', latest: verdict, latestNonSkipped: verdict }),
+        ],
+      },
+    })))
+
+    const { report } = await runExternalChecks([ciCheck], { required: [ciCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: snapshotPath },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(report.results[0]?.result).toMatchObject({
+      _tag: expectedTag,
+      evidence: {
+        workflows: [
+          expect.objectContaining({ name: 'Test', state: { _tag: 'failure', consecutiveFailures: 1 } }),
+        ],
+      },
+    })
+  })
+
+  it.each([
     { label: 'empty string', setup: async () => '' },
     { label: 'relative path', setup: async () => 'pulld-github-runs.json' },
     { label: 'missing file', setup: async (root: string) => join(root, 'missing.json') },
