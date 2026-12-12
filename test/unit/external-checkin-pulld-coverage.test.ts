@@ -138,7 +138,7 @@ describe('pulld daily check-in coverage', () => {
     })
   })
 
-  it('keeps CI coverage incomplete when an all-scoped or unobserved defined workflow lacks in-scope evidence', async () => {
+  it('keeps CI coverage incomplete when an all-scoped or unobserved defined workflow lacks full branch-scope evidence', async () => {
     const root = await setupStagedRepo()
     const snapshotPath = join(root, 'pulld-github-runs.json')
     // Even a passing main-branch entry for an all-scoped workflow (Pulld) cannot
@@ -163,11 +163,43 @@ describe('pulld daily check-in coverage', () => {
       coverage: 'incomplete',
       evidence: {
         source: 'pulld-snapshot',
+        incompleteReason: 'Main-branch snapshot omits non-main runs for: Pulld.',
         workflows: expect.arrayContaining([
           expect.objectContaining({ name: 'Deploy to Cloudflare', state: { _tag: 'success' } }),
-          expect.objectContaining({ name: 'Pulld', state: { _tag: 'missing' } }),
+          expect.objectContaining({ name: 'Pulld', state: { _tag: 'success' } }),
           expect.objectContaining({ name: 'Weekly social', state: { _tag: 'missing' } }),
         ]),
+      },
+    })
+  })
+
+  it('preserves observed failures for an all-scoped workflow in the Pulld snapshot', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'skilld-pulld-ci-event-fail-'))
+    roots.push(root)
+    await mkdir(join(root, '.github/workflows'), { recursive: true })
+    await writeFile(join(root, '.github/workflows/test.yml'), 'name: Test\non:\n  push:\n    branches: [main]\n')
+    await writeFile(join(root, '.github/workflows/pulld.yml'), 'name: Pulld\non:\n  pull_request:\n  issues:\n  issue_comment:\n')
+    const snapshotPath = join(root, 'pulld-github-runs.json')
+    await writeFile(snapshotPath, JSON.stringify(validSnapshot([
+      snapshotEntry({ id: 48932613729, name: 'Pulld', status: 'completed', conclusion: 'failure', created_at: '2026-12-12T04:36:00Z', updated_at: '2026-12-12T04:36:10Z' }),
+      snapshotEntry({ id: 48920575409, name: 'Test', head_sha: DEPLOY_SHA, created_at: '2026-12-12T02:40:18Z', updated_at: '2026-12-12T02:42:00Z' }),
+    ])))
+
+    const { report } = await runExternalChecks([ciCheck], { required: [ciCheck.id] }, {
+      rootDir: root,
+      env: { PULLD_GITHUB_RUNS_SNAPSHOT_PATH: snapshotPath },
+      clock: () => NOW,
+    })
+
+    expect(boundary.command).not.toHaveBeenCalled()
+    expect(report.results[0]?.result).toMatchObject({
+      _tag: 'Fail',
+      coverage: 'incomplete',
+      evidence: {
+        workflows: [
+          expect.objectContaining({ name: 'Pulld', state: { _tag: 'failure', consecutiveFailures: 1 } }),
+          expect.objectContaining({ name: 'Test', state: { _tag: 'success' } }),
+        ],
       },
     })
   })

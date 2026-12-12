@@ -77,6 +77,11 @@ it('marks truncated CI snapshots incomplete while preserving workflow failures',
   expect(evaluateCI({ workflows: passing, truncated: true })).toMatchObject({ _tag: 'Warn', coverage: 'incomplete' })
   const failing = summarizeWorkflowRuns([{ workflowName: 'Test', status: 'completed', conclusion: 'failure' }], ['Test'])
   expect(evaluateCI({ workflows: failing, truncated: true })).toMatchObject({ _tag: 'Fail', coverage: 'incomplete' })
+  expect(evaluateCI({ workflows: passing, incompleteReason: 'Main-branch snapshot omits non-main runs for: Pulld.' })).toMatchObject({
+    _tag: 'Warn',
+    coverage: 'incomplete',
+    reason: 'Main-branch snapshot omits non-main runs for: Pulld.',
+  })
 })
 
 it.each(['spend', 'delivery'])('returns a complete-evidence %s failure without a coverage flag', (failure) => {

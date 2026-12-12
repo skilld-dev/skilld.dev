@@ -163,15 +163,16 @@ export function collectCI(context) {
     const scopes = new Map(definitions.filter(workflow => workflow.name).map(workflow => [workflow.name, workflow.scope]))
     const names = [...scopes.keys()].sort()
     if (snapshot._tag === 'Available') {
-      // A main-branch snapshot cannot corroborate event-only workflows scoped to
-      // all branches (such as PR-triggered Pulld runs), so keep every defined
-      // workflow in the summary and restrict snapshot rows to main-scoped ones.
-      const mainRows = snapshot.runs.filter(run => scopes.get(run.workflowName) === 'main')
+      // Preserve every observed run (including failures for event-only workflows)
+      // while recording that a main-branch snapshot omits non-main branch runs
+      // for workflows scoped to all branches.
+      const unscopedWorkflows = names.filter(name => scopes.get(name) === 'all')
       return {
-        workflows: summarizeWorkflowRuns(mainRows, names),
+        workflows: summarizeWorkflowRuns(snapshot.runs, names),
         recent: snapshot.runs.slice(0, 10),
         source: 'pulld-snapshot',
         truncated: snapshot.truncated,
+        ...(unscopedWorkflows.length ? { incompleteReason: `Main-branch snapshot omits non-main runs for: ${unscopedWorkflows.join(', ')}.` } : {}),
       }
     }
     // Paging goes through collectWorkflowRuns so the re-fetch decision shares
