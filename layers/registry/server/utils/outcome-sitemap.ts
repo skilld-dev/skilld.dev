@@ -6,14 +6,10 @@ export interface OutcomeSitemapEntry {
 }
 
 /**
- * Curated `/skills/*` pages that are not categories.
- *
- * nuxt.config excludes `/skills/**` from the pages sitemap, so a page listed
- * nowhere here is indexable but never announced. `/skills/best` is editorial,
- * not a category, so it has no row in CLUSTERS to be picked up from. `/skills`
- * is the directory index and renders `index,follow`.
+ * The pages sitemap excludes `/skills/**`. List the directory index and
+ * editorial pages here because CLUSTERS only lists categories.
  */
-const EDITORIAL_SKILL_PAGES = ['/skills', '/skills/best']
+const EDITORIAL_SKILL_PAGES = ['/skills', '/skills/best', '/skills/stats']
 
 export function listOutcomeSitemapEntries(): OutcomeSitemapEntry[] {
   return [
