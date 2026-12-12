@@ -6,12 +6,16 @@ import {
   buildWorkersQuery,
   collectWorkflowRuns,
   deriveBaselineFlag,
+  isMainSnapshotRequiredWorkflow,
   parseAnalyticsEngineResponse,
+  parseD1Response,
+  parseDeploymentsResponse,
   parseWorkersResponse,
   parseWorkflowName,
   parseWorkflowScope,
   readMigrationState,
   refreshProductionRef,
+  resolveSnapshotDeployedSha,
   runListArgs,
   summarizeCopies,
   summarizeWorkflowRuns,
@@ -183,6 +187,45 @@ describe('daily check-in observability', () => {
   it('returns the Analytics Engine rows of a successful query', () => {
     expect(parseAnalyticsEngineResponse(200, JSON.stringify({ data: [{ copies: 2 }] })))
       .toEqual({ _tag: 'Ok', rows: [{ copies: 2 }] })
+  })
+
+  it('parses Cloudflare D1 REST responses and surfaces API failures', () => {
+    expect(parseD1Response(200, JSON.stringify({ success: true, errors: [], result: [{ success: true, results: [{ skills: 10 }] }] })))
+      .toEqual({ _tag: 'Ok', rows: [{ skills: 10 }] })
+    expect(parseD1Response(403, JSON.stringify({ success: false, errors: [{ message: 'Authentication error' }] })))
+      .toEqual({ _tag: 'Err', reason: 'Cloudflare D1 returned HTTP 403: Authentication error' })
+    expect(parseD1Response(200, JSON.stringify({ success: true, errors: [], result: [{ success: false }] })))
+      .toEqual({ _tag: 'Err', reason: 'Cloudflare D1 query did not succeed.' })
+  })
+
+  it('parses Cloudflare Workers deployments REST responses and surfaces API failures', () => {
+    const deployments = [{ id: 'dep-1', created_on: '2026-12-12T00:00:00Z' }]
+    expect(parseDeploymentsResponse(200, JSON.stringify({ success: true, errors: [], result: { deployments } })))
+      .toEqual({ _tag: 'Ok', deployments })
+    expect(parseDeploymentsResponse(401, JSON.stringify({ success: false, errors: [{ message: 'Invalid token' }] })))
+      .toEqual({ _tag: 'Err', reason: 'Cloudflare Workers deployments returned HTTP 401: Invalid token' })
+  })
+
+  it.each([
+    ['on:\n  push:\n    branches: [main]', true],
+    ['on:\n  push:\n    branches: [main]\n    paths-ignore: [docs/**]', true],
+    ['on:\n  workflow_run:\n    workflows: [Deploy to Cloudflare]', true],
+    ['on:\n  push:\n    branches: [main]\n    paths: [workers/skill-harness/**]', false],
+    ['on:\n  schedule:\n    - cron: "0 9 * * 1"\n  workflow_dispatch:', false],
+    ['on:\n  pull_request:\n  issues:', false],
+  ])('classifies snapshot workflow requirement for %s as %s', (source, required) => {
+    expect(isMainSnapshotRequiredWorkflow(source)).toBe(required)
+  })
+
+  it('resolves deployed SHA from the newest successful deploy run at or before deployment time', () => {
+    const runs = [
+      { workflowName: 'Test', status: 'completed', conclusion: 'success', headSha: 'newer'.padEnd(40, '0'), createdAt: '2026-12-12T03:00:00Z' },
+      { workflowName: 'Deploy to Cloudflare', status: 'completed', conclusion: 'success', headSha: 'deploy'.padEnd(40, '1'), createdAt: '2026-12-12T02:40:00Z' },
+      { workflowName: 'Test', status: 'completed', conclusion: 'success', headSha: 'older'.padEnd(40, '2'), createdAt: '2026-12-12T02:00:00Z' },
+    ]
+    expect(resolveSnapshotDeployedSha(runs, '2026-12-12T02:42:00Z')).toBe('deploy'.padEnd(40, '1'))
+    expect(resolveSnapshotDeployedSha(runs, '2026-12-12T02:10:00Z')).toBe('older'.padEnd(40, '2'))
+    expect(resolveSnapshotDeployedSha(runs, '2026-12-12T01:00:00Z')).toBe(null)
   })
 
   // The exact shape from issue #195: the routine ran on 2026-09-09 and not

@@ -5,7 +5,7 @@ import { collectDeploy } from '../_helpers/collectors.mjs'
 export default defineExternalCheck({
   id: 'skilld.report',
   run: withCause(async (context) => {
-    const deployment = (await collectDeploy(context)).latest?.versionId
+    const deployment = context.env.CHECKIN_DEPLOYMENT?.trim() || (await collectDeploy(context)).latest?.versionId
     if (!deployment)
       return unavailable('Deployed Worker identity is unavailable.')
     return defineReportCheck({

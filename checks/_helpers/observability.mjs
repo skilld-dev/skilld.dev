@@ -128,6 +128,32 @@ export function parseAnalyticsEngineResponse(status, text) {
   return Array.isArray(rows) ? { _tag: 'Ok', rows } : { _tag: 'Err', reason: 'Analytics Engine copy evidence is unavailable.' }
 }
 
+/** Parse a Cloudflare D1 REST query response into its rows, or the reason it failed. */
+export function parseD1Response(status, text) {
+  const json = parseJson(text)
+  const errors = json._tag === 'Ok' ? json.value?.errors : undefined
+  const hasErrors = errors != null && (!Array.isArray(errors) || errors.length > 0)
+  if (!isSuccess(status) || json._tag === 'Err' || json.value?.success !== true || hasErrors)
+    return failure('Cloudflare D1', status, errorMessages(errors).join('; '))
+  const statement = Array.isArray(json.value?.result) ? json.value.result[0] : null
+  if (!statement || statement.success !== true || !Array.isArray(statement.results))
+    return { _tag: 'Err', reason: 'Cloudflare D1 query did not succeed.' }
+  return { _tag: 'Ok', rows: statement.results }
+}
+
+/** Parse a Cloudflare Workers deployments REST response, or the reason it failed. */
+export function parseDeploymentsResponse(status, text) {
+  const json = parseJson(text)
+  const errors = json._tag === 'Ok' ? json.value?.errors : undefined
+  const hasErrors = errors != null && (!Array.isArray(errors) || errors.length > 0)
+  if (!isSuccess(status) || json._tag === 'Err' || json.value?.success !== true || hasErrors)
+    return failure('Cloudflare Workers deployments', status, errorMessages(errors).join('; '))
+  const deployments = json.value?.result?.deployments
+  return Array.isArray(deployments)
+    ? { _tag: 'Ok', deployments }
+    : { _tag: 'Err', reason: 'Cloudflare Worker deployment evidence is unavailable.' }
+}
+
 // The archive records `since` but until #195 nothing derived a gap from it, so
 // a run that skipped six days read as an ordinary overnight window and every
 // rate in the report was compared across unequal windows. The routine targets
@@ -160,7 +186,7 @@ export function deriveBaselineFlag(sinceIso, nowIso) {
 // cancelled queue-mates in front of the deploy that shipped a1b4db6 read as
 // consecutive failures and the gate archived failure/2 on a healthy deploy.
 // Cancelled runs are read through like skipped.
-function carriesVerdict(run) {
+export function carriesVerdict(run) {
   return run.status === 'completed' && run.conclusion !== 'skipped' && run.conclusion !== 'cancelled'
 }
 
@@ -230,6 +256,48 @@ export function parseWorkflowScope(source) {
   // Missing trigger declarations also keep the conservative main scope.
   const eventTriggers = ['pull_request', 'pull_request_target', 'pull_request_review', 'pull_request_review_comment', 'issue_comment', 'issues']
   return events.length && events.every(event => eventTriggers.includes(event)) ? 'all' : 'main'
+}
+
+/**
+ * Whether a workflow runs on normal pushes to `main` (or post-deploy
+ * `workflow_run`) and must appear in a bounded main-branch snapshot.
+ */
+export function isMainSnapshotRequiredWorkflow(source) {
+  if (parseWorkflowScope(source) !== 'main')
+    return false
+  const on = parse(source)?.on
+  if (!on)
+    return false
+  if (typeof on === 'string')
+    return on === 'push' || on === 'workflow_run'
+  if (Array.isArray(on))
+    return on.includes('push') || on.includes('workflow_run')
+  if (typeof on === 'object') {
+    if ('workflow_run' in on)
+      return true
+    if ('push' in on) {
+      const push = on.push
+      const hasPathAllowlist = Boolean(push && typeof push === 'object' && Array.isArray(push.paths) && push.paths.length > 0)
+      return !hasPathAllowlist
+    }
+  }
+  return false
+}
+
+/**
+ * Resolve the deployed commit SHA from a main-branch workflow runs snapshot.
+ * Prefers the newest successful `Deploy to Cloudflare` run created at or before
+ * the Worker deployment timestamp, then falls back to any main run at or before it.
+ */
+export function resolveSnapshotDeployedSha(runs, deployedAt) {
+  if (!Array.isArray(runs) || runs.length === 0)
+    return null
+  const deployedMs = deployedAt ? Date.parse(deployedAt) : Number.NaN
+  const eligible = Number.isFinite(deployedMs)
+    ? runs.filter(run => Date.parse(run.createdAt) <= deployedMs)
+    : runs
+  const deployRun = eligible.find(run => run.workflowName === 'Deploy to Cloudflare' && run.status === 'completed' && run.conclusion === 'success')
+  return deployRun?.headSha ?? eligible[0]?.headSha ?? null
 }
 
 /**

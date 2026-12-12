@@ -72,6 +72,13 @@ it('returns a complete-evidence workflow failure without a coverage flag', () =>
   expect(result).not.toHaveProperty('coverage')
 })
 
+it('marks truncated CI snapshots incomplete while preserving workflow failures', () => {
+  const passing = summarizeWorkflowRuns([{ workflowName: 'Test', status: 'completed', conclusion: 'success' }], ['Test'])
+  expect(evaluateCI({ workflows: passing, truncated: true })).toMatchObject({ _tag: 'Warn', coverage: 'incomplete' })
+  const failing = summarizeWorkflowRuns([{ workflowName: 'Test', status: 'completed', conclusion: 'failure' }], ['Test'])
+  expect(evaluateCI({ workflows: failing, truncated: true })).toMatchObject({ _tag: 'Fail', coverage: 'incomplete' })
+})
+
 it.each(['spend', 'delivery'])('returns a complete-evidence %s failure without a coverage flag', (failure) => {
   const data = healthy()
   if (failure === 'spend')
