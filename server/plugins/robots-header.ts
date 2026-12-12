@@ -2,11 +2,14 @@ import { setResponseHeader } from 'h3'
 import { definePlugin } from 'nitro'
 import { robotsFromHtml } from '#shared/robots-meta'
 
+const EMAIL_PREVIEW_PATHS = new Set(['/weekly/preview', '/digest/preview', '/welcome/preview']
+  .flatMap(path => [path, `${path}.md`]))
+
 /**
  * Make `X-Robots-Tag` repeat the robots meta tag the page rendered.
  *
  * See `shared/robots-meta.ts` for why the header must not decide on its own.
- * A response with no robots meta tag keeps whatever header it already has.
+ * Public email previews have their own indexing policy.
  */
 export default definePlugin((nitroApp) => {
   nitroApp.hooks?.hook('ai-ready:page:markdown', ({ html, event }) => {
@@ -38,7 +41,9 @@ export default definePlugin((nitroApp) => {
   // Nitro merges the route-level header after rendering. Apply the page
   // directive to the outgoing response once that merge has finished.
   nitroApp.hooks?.hook('response', (response, event) => {
-    const directive = event.context._robotsHeaderDirective
+    const directive = EMAIL_PREVIEW_PATHS.has(event.url.pathname)
+      ? 'noindex, follow'
+      : event.context._robotsHeaderDirective
     if (typeof directive !== 'string')
       return
     const contentType = response.headers.get('content-type')?.split(';', 1)[0]
