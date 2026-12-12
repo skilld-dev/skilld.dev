@@ -21,11 +21,19 @@ const updateSchema = z.discriminatedUnion('kind', [
 export const publicDigestUpdatesSchema = z.object({ items: z.array(updateSchema) })
 export const publicDigestSkillSchema = z.object({
   description: z.string().nullable(),
-  sourceUrl: z.string().url(),
   sourceGone: z.boolean(),
-  sourceCommit: z.string().nullable(),
-  updatedAt: z.iso.datetime().nullable(),
-})
+  provenance: z.object({
+    skillFileUrl: z.url().nullable(),
+    sourceCommitSha: z.string().nullable(),
+    modifiedAt: z.number().nullable(),
+  }),
+}).transform(({ description, sourceGone, provenance }) => ({
+  description,
+  sourceGone,
+  sourceUrl: provenance.skillFileUrl,
+  sourceCommit: provenance.sourceCommitSha,
+  modifiedAt: provenance.modifiedAt,
+}))
 export const publicDigestCommitsSchema = z.object({
   commits: z.array(z.object({
     sha: z.string().min(1),
@@ -75,9 +83,9 @@ export async function loadPublicDigestChanges(deps: PublicDigestDependencies): P
   }).slice(0, 30)
   const changes = await Promise.all(recent.map(async (item): Promise<WeeklyLikedChange | null> => {
     const skill = await deps.loadSkill(item)
-    if (skill.sourceGone)
+    if (skill.sourceGone || skill.sourceUrl === null)
       return null
-    const changedAt = item.occurredAt ?? (skill.updatedAt === null ? null : Date.parse(skill.updatedAt) / 1000)
+    const changedAt = item.occurredAt ?? skill.modifiedAt
     if (changedAt === null || changedAt < deps.windowStart || changedAt > deps.windowEnd)
       return null
     return {

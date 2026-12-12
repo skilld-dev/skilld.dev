@@ -11,7 +11,7 @@ describe('public digest example', () => {
     sha: 'abc',
     changeSummary: 'Add keyboard checks',
   }
-  const skill = { description: 'Review interfaces', sourceUrl: 'https://github.com/example/skills/blob/main/review/SKILL.md', sourceGone: false, sourceCommit: 'def', updatedAt: new Date(100_000).toISOString() }
+  const skill = { description: 'Review interfaces', sourceUrl: 'https://github.com/example/skills/blob/main/review/SKILL.md', sourceGone: false, sourceCommit: 'def', modifiedAt: 100 }
   const commits = { commits: [
     { sha: 'def', message: 'Fix keyboard focus\nExplain author reasoning', date: new Date(100_000).toISOString(), url: 'https://github.com/example/skills/commit/def' },
     { sha: 'old', message: 'Old change', date: new Date(80_000).toISOString(), url: 'https://github.com/example/skills/commit/old' },
@@ -30,14 +30,19 @@ describe('public digest example', () => {
         repo: 'skills',
         occurredAt: 105,
         changeSummary: 'Only the head Skill changed',
-        skills: [{ name: 'review' }, { name: 'old-sibling' }, { name: 'removed' }],
+        skills: [{ name: 'review' }, { name: 'old-sibling' }, { name: 'removed' }, { name: 'no-file' }],
       }] }),
       loadSkill: async (item) => {
         calls.push(item.name)
-        return { ...skill, updatedAt: new Date((item.name === 'old-sibling' ? 80 : 100) * 1000).toISOString(), sourceGone: item.name === 'removed' }
+        return {
+          ...skill,
+          modifiedAt: item.name === 'old-sibling' ? 80 : 100,
+          sourceGone: item.name === 'removed',
+          sourceUrl: item.name === 'no-file' ? null : skill.sourceUrl,
+        }
       },
     })
-    expect(calls).toEqual(['review', 'old-sibling', 'removed'])
+    expect(calls).toEqual(['review', 'old-sibling', 'removed', 'no-file'])
     expect(result).toEqual([{
       owner: 'example',
       repo: 'skills',
@@ -114,7 +119,7 @@ describe('public digest example', () => {
         occurredAt: 100,
         skills: [{ name: 'unknown' }],
       }] }),
-      loadSkill: async () => ({ ...skill, updatedAt: null }),
+      loadSkill: async () => ({ ...skill, modifiedAt: null }),
     })
     expect(result).toEqual([])
   })
