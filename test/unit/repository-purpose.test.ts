@@ -180,7 +180,13 @@ describe('repository purpose', () => {
     expect(claudeRuntime.modelId).toBe(REPOSITORY_PURPOSE_FALLBACK_MODEL)
     expect(await classifyRepositoryPurpose(evidence, claudeRuntime.judge))
       .toMatchObject({ _tag: 'classified', purpose: 'skill-pack', model: 'claude-haiku-5-5' })
-    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'anthropic', endpoint: 'v1/messages' }))
+    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({
+      provider: 'anthropic',
+      endpoint: 'v1/messages',
+      query: expect.objectContaining({
+        thinking: { type: 'disabled' },
+      }),
+    }))
 
     expect(() => createRepositoryPurposeJudge({ ai })).toThrow('Repository purpose OPENAI_API_KEY and ANTHROPIC_API_KEY are missing.')
   })

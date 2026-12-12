@@ -50,6 +50,7 @@ describe('toAnthropicMessagesRequest', () => {
     expect(payload).toEqual({
       model: 'claude-haiku-5-5',
       max_tokens: 800,
+      thinking: { type: 'disabled' },
       system: 'Find skills.',
       messages: [
         { role: 'user', content: 'debug memory leaks' },
@@ -185,6 +186,7 @@ describe('gateway transport', () => {
       query: {
         model: ANTHROPIC_HAIKU_MODEL,
         max_tokens: 100,
+        thinking: { type: 'disabled' },
         messages: [{ role: 'user', content: 'hi' }],
       },
     })
