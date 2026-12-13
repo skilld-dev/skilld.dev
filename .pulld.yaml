@@ -6,7 +6,7 @@ preset: balanced
 prConformance:
   authors:
     - harlan-zw
-classifierMode: observe
+classifierMode: enforce
 
 systemProfile:
   productType: web
