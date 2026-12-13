@@ -136,13 +136,16 @@ export function createPlatformD1(
   env: Cloudflare.Env,
   options: PlatformD1Options = {},
 ): PlatformD1 {
-  const rawStatements = new WeakMap<object, D1PreparedStatement>()
-  const statementSql = new WeakMap<object, string>()
+  const statementsMeta: StatementMetadata = {
+    raw: new WeakMap<object, D1PreparedStatement>(),
+    sql: new WeakMap<object, string>(),
+    prepare: new WeakMap<object, () => D1PreparedStatement>(),
+  }
   const onWrite = options.onWrite
   const tracking: WriteTracking | undefined = onWrite
-    ? { statementSql, written: () => onWrite(recoveringSession.getBookmark()) }
+    ? { written: () => onWrite(recoveringSession.getBookmark()) }
     : undefined
-  const maintenanceTolerantBinding = createMaintenanceTolerantDatabase(env.DB, rawStatements, createReadRetryPolicy(options), tracking)
+  const maintenanceTolerantBinding = createMaintenanceTolerantDatabase(env.DB, statementsMeta, createReadRetryPolicy(options), tracking)
   const recoveringSession = withD1ResetRecovery(maintenanceTolerantBinding, { consistency: options.consistency })
   const database = new Proxy(maintenanceTolerantBinding, {
     get(target, property, receiver) {
@@ -163,8 +166,13 @@ export function createPlatformD1(
   }
 }
 
+interface StatementMetadata {
+  raw: WeakMap<object, D1PreparedStatement>
+  sql: WeakMap<object, string>
+  prepare: WeakMap<object, () => D1PreparedStatement>
+}
+
 interface WriteTracking {
-  statementSql: WeakMap<object, string>
   written: () => void
 }
 
@@ -179,7 +187,7 @@ function afterWrite<T>(result: Promise<T>, tracking: WriteTracking | undefined):
 
 function createMaintenanceTolerantDatabase(
   database: D1Database,
-  rawStatements: WeakMap<object, D1PreparedStatement>,
+  meta: StatementMetadata,
   retry: ReadRetryPolicy,
   tracking: WriteTracking | undefined,
 ): D1Database {
@@ -188,7 +196,7 @@ function createMaintenanceTolerantDatabase(
       if (property === 'withSession') {
         return (constraint?: D1SessionBookmark | D1SessionConstraint) => createMaintenanceTolerantSession(
           target.withSession(constraint),
-          rawStatements,
+          meta,
           retry,
           tracking,
         )
@@ -201,22 +209,35 @@ function createMaintenanceTolerantDatabase(
 
 function createMaintenanceTolerantSession(
   session: D1DatabaseSession,
-  rawStatements: WeakMap<object, D1PreparedStatement>,
+  meta: StatementMetadata,
   retry: ReadRetryPolicy,
   tracking: WriteTracking | undefined,
 ): D1DatabaseSession {
   return new Proxy(session, {
     get(target, property, receiver) {
       if (property === 'prepare')
-        return (sql: string) => createMaintenanceTolerantStatement(target, rawStatements, sql, [], target.prepare(sql), retry, tracking)
+        return (sql: string) => createMaintenanceTolerantStatement(target, meta, sql, [], target.prepare(sql), retry, tracking)
       if (property === 'batch') {
         return (statements: D1PreparedStatement[]) => {
-          const result = target.batch(statements.map(statement => rawStatements.get(statement) ?? statement))
           const writes = statements.some((statement) => {
-            const sql = tracking?.statementSql.get(statement)
+            const sql = meta.sql.get(statement)
             return sql === undefined || !isReplayableD1Sql(sql)
           })
-          return writes ? afterWrite(result, tracking) : result
+          if (writes || statements.length === 0) {
+            const result = target.batch(statements.map(statement => meta.raw.get(statement) ?? statement))
+            return writes ? afterWrite(result, tracking) : result
+          }
+          let batchAttempt = 0
+          return retryReplayableD1Read(() => {
+            const attempt = batchAttempt++
+            const nativeStatements = statements.map((statement) => {
+              if (attempt === 0)
+                return meta.raw.get(statement) ?? statement
+              const prepare = meta.prepare.get(statement)
+              return prepare ? prepare() : (meta.raw.get(statement) ?? statement)
+            })
+            return target.batch(nativeStatements)
+          }, retry)
         }
       }
       const value: unknown = Reflect.get(target, property, receiver)
@@ -227,7 +248,7 @@ function createMaintenanceTolerantSession(
 
 function createMaintenanceTolerantStatement(
   session: D1DatabaseSession,
-  rawStatements: WeakMap<object, D1PreparedStatement>,
+  meta: StatementMetadata,
   sql: string,
   parameters: unknown[],
   initial: D1PreparedStatement,
@@ -245,7 +266,7 @@ function createMaintenanceTolerantStatement(
       if (property === 'bind') {
         return (...values: unknown[]) => createMaintenanceTolerantStatement(
           session,
-          rawStatements,
+          meta,
           sql,
           values,
           target.bind(...values),
@@ -272,8 +293,9 @@ function createMaintenanceTolerantStatement(
       return typeof value === 'function' ? value.bind(target) : value
     },
   })
-  rawStatements.set(statement, initial)
-  tracking?.statementSql.set(statement, sql)
+  meta.raw.set(statement, initial)
+  meta.sql.set(statement, sql)
+  meta.prepare.set(statement, prepare)
   return statement
 }
 

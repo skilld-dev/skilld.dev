@@ -1,5 +1,9 @@
 import type { H3Event } from 'h3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  countMissingGeneratedSkills,
+  selectMissingGeneratedSkills,
+} from '../../layers/registry/server/utils/ai-generation-work'
 import { clusterMembersSql } from '../../layers/registry/server/utils/cluster-membership'
 import { getGeneratedBatch } from '../../layers/registry/server/utils/skill-generated'
 import { SKILLS_LEADERBOARD_COUNT_SQL, SKILLS_LEADERBOARD_PAGE_SQL } from '../../layers/registry/server/utils/skills-leaderboard'
@@ -303,5 +307,72 @@ describe('d1 read query plans', () => {
       { name: 'admitted', owner: 'acme', repo: 'tools', repoSkillCount: 3, revision: 'sha-1' },
       { name: 'probe-only', owner: 'acme', repo: 'tools', repoSkillCount: 3, revision: 'sha-3' },
     ])
+  })
+
+  it('checks AI generation backlog via covering partial indexes without scanning all skills', async () => {
+    h = createSqliteD1(allMigrations())
+    const plans: string[] = []
+    const db = new Proxy(h.db, {
+      get(target, property, receiver) {
+        if (property !== 'prepare')
+          return Reflect.get(target, property, receiver)
+        return (sql: string) => {
+          const statement = target.prepare(sql)
+          return {
+            ...statement,
+            bind(...values: unknown[]) {
+              plans.push(plan(sql, values))
+              return statement.bind(...values)
+            },
+          }
+        }
+      },
+    })
+
+    expect(await countMissingGeneratedSkills(db, 'embedding')).toBe(0)
+    expect(await countMissingGeneratedSkills(db, 'abstractness')).toBe(0)
+    expect(await selectMissingGeneratedSkills(db, 'embedding', 20)).toEqual([])
+    expect(await selectMissingGeneratedSkills(db, 'abstractness', 20)).toEqual([])
+
+    expect(plans).toHaveLength(4)
+    for (const detail of plans) {
+      expect(detail).toContain('COVERING INDEX idx_skills_ai_eligible')
+      expect(detail).toContain('COVERING INDEX idx_skill_generated_runtime_freshness')
+      expect(detail).not.toContain('repos_broken_idx')
+      expect(detail).not.toMatch(/SCAN (?:s|generated)\b/)
+    }
+  })
+
+  it('defers owner name lookups in querySkills until after LIMIT paging', async () => {
+    h = createSqliteD1(allMigrations())
+    h.raw.exec(`
+      INSERT INTO owners (owner, name) VALUES ('acme', 'Acme Corp');
+      INSERT INTO repos (owner, repo, stars, repo_kind) VALUES ('acme', 'tools', 100, 'creator');
+    `)
+    const insert = h.raw.prepare(`INSERT INTO skills
+      (owner, repo, name, display_name, slug, source_resolved, modified_at, rendered_raw)
+      VALUES ('acme', 'tools', ?, ?, ?, 1, ?, '# Body')`)
+    for (let index = 0; index < 40; index++) {
+      const name = `skill-${String(index).padStart(2, '0')}`
+      insert.run(name, name, `acme/tools/${name}`, 1_700_000_000 + index)
+    }
+
+    let ownerReads = 0
+    h.raw.function('tracked_owner_name', (value: unknown) => {
+      ownerReads++
+      return value
+    })
+    h.raw.exec(`CREATE TEMP VIEW owners AS
+      SELECT owner, tracked_owner_name(name) AS name FROM main.owners`)
+
+    const event = { context: { platform: { db: h.db } } } as unknown as H3Event
+    const result = await querySkills(event, { sort: 'updated', limit: 5, page: 1 })
+
+    expect(result.total).toBe(40)
+    expect(result.items).toHaveLength(5)
+    expect(result.items[0]?.name).toBe('skill-39')
+    expect(result.items[0]?.authorName).toBe('Acme Corp')
+    // Only the 5 returned rows should hydrate author_name, not all 40 sorted candidates.
+    expect(ownerReads).toBeLessThanOrEqual(5)
   })
 })

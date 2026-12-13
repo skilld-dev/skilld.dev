@@ -118,25 +118,17 @@ export default defineScheduledTask({
 })
 
 async function runSubmit(db: D1Database, ai: AiBinding | undefined, vectorize: VectorizeBinding | undefined, apiKey: string | undefined) {
-  // The counts answer "is there work" without the ORDER BY sort, so an idle
-  // hour skips the ordered catalog scans entirely instead of sorting the
-  // whole eligible catalog per kind before learning there was nothing to do.
-  const [missingEmbeddings, missingAbstractness] = await Promise.all([
-    countMissingGeneratedSkills(db, 'embedding'),
-    countMissingGeneratedSkills(db, 'abstractness'),
-  ])
+  // Run catalog scans sequentially so the hourly tick cannot stack concurrent
+  // reads into D1's 10-second resource window (SKILLD-68).
+  const missingEmbeddings = await countMissingGeneratedSkills(db, 'embedding')
   const runtimeLimits = runtimeGenerationLimits({ embedding: missingEmbeddings })
-  const [embeddingSkills, abstractnessSkills, batchSkills] = await Promise.all([
-    missingEmbeddings > 0
-      ? selectMissingGeneratedSkills(db, 'embedding', runtimeLimits.embedding)
-      : Promise.resolve<GenerationSkill[]>([]),
-    missingAbstractness > 0
-      ? selectMissingGeneratedSkills(db, 'abstractness', runtimeLimits.abstractness)
-      : Promise.resolve<GenerationSkill[]>([]),
-    HAIKU_GENERATION_PAUSED
-      ? Promise.resolve<GenerationSkill[]>([])
-      : selectMissingBatchSkills(db, BATCH_LIMIT),
-  ])
+  const embeddingSkills = missingEmbeddings > 0
+    ? await selectMissingGeneratedSkills(db, 'embedding', runtimeLimits.embedding)
+    : []
+  const abstractnessSkills = await selectMissingGeneratedSkills(db, 'abstractness', runtimeLimits.abstractness)
+  const batchSkills = HAIKU_GENERATION_PAUSED
+    ? []
+    : await selectMissingBatchSkills(db, BATCH_LIMIT)
   const scanned = new Set(
     [...embeddingSkills, ...abstractnessSkills, ...batchSkills]
       .map(skill => `${skill.owner}/${skill.repo}/${skill.name}`),

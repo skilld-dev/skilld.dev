@@ -130,6 +130,36 @@ const ELIGIBLE_SKILL_BASE_SQL = `
 
 const ELIGIBLE_SKILL_SQL = `${ELIGIBLE_SKILL_BASE_SQL} AND ${NONEMPTY_SOURCE_SQL}`
 
+// Materialize missing keys from covering indexes first so SQLite never fetches
+// multi-KB `rendered_raw` blobs for skills whose artifact is already current.
+function missingGeneratedCteSql(kind: RuntimeGeneratedKind, promptVersionParam: string): string {
+  const freshnessPredicate = kind === 'abstractness'
+    ? `AND json_extract(generated.payload, '$.promptVersion') = ${promptVersionParam}`
+    : ''
+  // Repeating `kind IN (...)` lets SQLite prove the partial index applies to bound `?1`.
+  // Omit `rendered_raw` here so `idx_skills_ai_eligible` stays a covering index.
+  return `WITH missing AS MATERIALIZED (
+    SELECT s.owner, s.repo, s.name, r.stars
+    FROM skills s
+    CROSS JOIN repos r ON r.owner = s.owner AND r.repo = s.repo
+    WHERE s.seo_indexable = 1
+      AND s.rendered_status = 'ok'
+      AND s.current_sha IS NOT NULL
+      AND r.broken_since IS NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM skill_generated generated
+        WHERE generated.kind IN ('embedding', 'abstractness')
+          AND generated.kind = ?1
+          AND generated.owner = s.owner
+          AND generated.repo = s.repo
+          AND generated.name = s.name
+          AND generated.sha = s.current_sha
+          ${freshnessPredicate}
+      )
+  )`
+}
+
 /**
  * Count the runtime backlog per kind. An idle hour skips the ordered catalog
  * scans on the strength of this zero, and the embedding limit responds to its
@@ -140,26 +170,13 @@ export async function countMissingGeneratedSkills(
   db: D1Database,
   kind: RuntimeGeneratedKind,
 ): Promise<number> {
-  const freshnessPredicate = kind === 'abstractness'
-    ? `AND json_extract(generated.payload, '$.promptVersion') = ?2`
-    : ''
   const statement = db.prepare(
-    // Mirrors selectMissingGeneratedSkills, minus the ORDER BY sort the skip
-    // exists to avoid. CASE evaluates the source only when its artifact needs
-    // work: trimming every completed source cost 2.2 seconds on the live
-    // catalog.
-    `SELECT COUNT(*) AS pending FROM (${ELIGIBLE_SKILL_BASE_SQL}
-      AND CASE WHEN NOT EXISTS (
-        SELECT 1
-        FROM skill_generated generated
-        WHERE generated.owner = s.owner
-          AND generated.repo = s.repo
-          AND generated.name = s.name
-          AND generated.kind = ?1
-          AND generated.sha = s.current_sha
-          ${freshnessPredicate}
-      ) THEN ${NONEMPTY_SOURCE_SQL} ELSE 0 END
-    )`,
+    `${missingGeneratedCteSql(kind, '?2')}
+    SELECT COUNT(*) AS pending
+    FROM missing m
+    JOIN skills s ON s.owner = m.owner AND s.repo = m.repo AND s.name = m.name
+    WHERE s.rendered_raw IS NOT NULL
+      AND ${NONEMPTY_SOURCE_SQL}`,
   )
   const row = await (kind === 'abstractness'
     ? statement.bind(kind, ABSTRACTNESS_PROMPT_VERSION)
@@ -186,22 +203,20 @@ export async function selectMissingGeneratedSkills(
   limit: number,
 ): Promise<GenerationSkill[]> {
   const boundedLimit = Math.max(1, Math.floor(limit))
-  const freshnessPredicate = kind === 'abstractness'
-    ? `AND json_extract(generated.payload, '$.promptVersion') = ?3`
-    : ''
   const statement = db.prepare(
-    `${ELIGIBLE_SKILL_SQL}
-      AND NOT EXISTS (
-        SELECT 1
-        FROM skill_generated generated
-        WHERE generated.owner = s.owner
-          AND generated.repo = s.repo
-          AND generated.name = s.name
-          AND generated.kind = ?1
-          AND generated.sha = s.current_sha
-          ${freshnessPredicate}
-      )
-    ORDER BY r.stars DESC, s.owner ASC, s.repo ASC, s.name ASC
+    `${missingGeneratedCteSql(kind, '?3')}
+    SELECT
+      s.owner,
+      s.repo,
+      s.name,
+      s.current_sha,
+      s.rendered_raw,
+      s.display_name
+    FROM missing m
+    JOIN skills s ON s.owner = m.owner AND s.repo = m.repo AND s.name = m.name
+    WHERE s.rendered_raw IS NOT NULL
+      AND ${NONEMPTY_SOURCE_SQL}
+    ORDER BY m.stars DESC, s.owner ASC, s.repo ASC, s.name ASC
     LIMIT ?2`,
   )
   const rows = await (kind === 'abstractness'
