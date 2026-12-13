@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { readBoundedResponseText, runCheckCommand } from '@harlan-zw/nuxt-checkin/external'
+import { REGISTRY_JOB_DECISION_SQL } from '../../shared/server/registry-job-decisions.ts'
 import { readCheckinGitHubSnapshot } from './github-snapshot.ts'
 import { ANALYTICS_ACCOUNT_TAG, buildCopyQuery, buildCopyTotalsQuery, buildWorkersQuery, collectWorkflowRuns, parseAnalyticsEngineResponse, parseD1Response, parseDeploymentsResponse, parseWorkersResponse, parseWorkflowName, parseWorkflowScope, runListArgs, summarizeCopies, summarizeWorkflowRuns, workersWindow } from './observability.mjs'
 import { buildSignupQuery, summarizeSignupEvents } from './signup-analytics.ts'
@@ -374,7 +375,8 @@ export function collectD1(context) {
               AND recovered.started_at > pending.started_at
           )) AS embeddings_stuck`
         : 'NULL AS embeddings_stuck',
-      has('failed_jobs') ? `(SELECT COUNT(*) FROM failed_jobs WHERE failed_at >= ${sinceSec}) AS failed_jobs` : 'NULL AS failed_jobs',
+      has('failed_jobs') ? `(SELECT COUNT(*) FROM failed_jobs WHERE failed_at >= ${sinceSec} AND NOT ${REGISTRY_JOB_DECISION_SQL}) AS failed_jobs` : 'NULL AS failed_jobs',
+      has('failed_jobs') ? `(SELECT COUNT(*) FROM failed_jobs WHERE failed_at >= ${sinceSec} AND ${REGISTRY_JOB_DECISION_SQL}) AS rejected_jobs` : 'NULL AS rejected_jobs',
       has('jobs') ? `(SELECT COUNT(*) FROM jobs WHERE reserved_at IS NOT NULL AND reserved_at < ${Math.floor(now.getTime() / 1000) - 900} AND completed_at IS NULL AND failed_at IS NULL) AS stale_reserved_jobs` : 'NULL AS stale_reserved_jobs',
     ]
     /**
@@ -453,7 +455,7 @@ export function collectD1(context) {
       ? (await d1Query(`SELECT name, cron, stale_after_seconds, last_run_at, last_status, last_error FROM sync_jobs WHERE enabled = 1 AND name != 'daily-health-check' ORDER BY name`))
       : null
     const failedJobFingerprints = has('failed_jobs')
-      ? (await d1Query(`SELECT queue, job_type, substr(exception, 1, 160) exception, COUNT(*) count, MIN(failed_at) first_failed_at, MAX(failed_at) last_failed_at FROM failed_jobs WHERE failed_at >= ${sinceSec} GROUP BY queue, job_type, substr(exception, 1, 160) ORDER BY count DESC LIMIT 10`))
+      ? (await d1Query(`SELECT queue, job_type, substr(exception, 1, 160) exception, COUNT(*) count, MIN(failed_at) first_failed_at, MAX(failed_at) last_failed_at FROM failed_jobs WHERE failed_at >= ${sinceSec} AND NOT ${REGISTRY_JOB_DECISION_SQL} GROUP BY queue, job_type, substr(exception, 1, 160) ORDER BY count DESC LIMIT 10`))
       : null
     const recentJobBatches = has('job_batches')
       ? (await d1Query(`SELECT id, name, total_jobs, pending_jobs, failed_jobs, created_at, updated_at, finished_at FROM job_batches ORDER BY updated_at DESC LIMIT 10`))

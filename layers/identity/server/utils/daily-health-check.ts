@@ -2,27 +2,10 @@
 
 import type { TokenExpiryStatus } from '#layers/registry/server/utils/github-token-expiry'
 import type { LatestScheduledRun, ScheduleHealth } from '#shared/schedule-policy'
-import { TERMINAL_DISCOVERY_REJECTION_REASONS } from '#layers/registry/server/utils/discovery-candidates'
 import { parseTokenExpiry, tokenExpiryStatus } from '#layers/registry/server/utils/github-token-expiry'
 import { evaluateScheduleHealth, SCHEDULE_POLICY } from '#shared/schedule-policy'
+import { REGISTRY_JOB_DECISION_SQL } from '#shared/server/registry-job-decisions'
 import { DAILY_DISCOVERY_READ_BUDGET } from '#shared/server/x-ingest'
-
-/**
- * A failed job whose exception is a decision rather than a fault.
- *
- * `handleRegistryRepoJob` records a rejected submission through `ctx.fail()`
- * because the submission UI reads its reason back out of `failed_jobs`. That
- * makes `failed_jobs` a mixed table, so any count over it has to say which of
- * the two it means. `skill_parse_rejected:` carries the offending path, so it
- * is matched by prefix rather than by value.
- *
- * `?8` is the reason list, bound as JSON so the values stay parameters.
- */
-const DECISION_EXCEPTION_SQL = `(
-  exception IN (SELECT value FROM json_each(?8))
-  OR exception LIKE 'skill_parse_rejected:%'
-)`
-const DECISION_EXCEPTION_JSON = JSON.stringify([...TERMINAL_DISCOVERY_REJECTION_REASONS])
 
 const MELBOURNE_TIME_ZONE = 'Australia/Melbourne'
 const DAY_SECONDS = 24 * 60 * 60
@@ -961,10 +944,10 @@ async function loadPipeline(db: D1Database, nowSec: number, sinceSec: number): P
         -- 2026-08-16 window were decisions.
         (SELECT COUNT(*) FROM failed_jobs
           WHERE failed_at >= ?1
-            AND NOT ${DECISION_EXCEPTION_SQL}) AS failed_jobs_24h,
+            AND NOT ${REGISTRY_JOB_DECISION_SQL}) AS failed_jobs_24h,
         (SELECT COUNT(*) FROM failed_jobs
           WHERE failed_at >= ?1
-            AND ${DECISION_EXCEPTION_SQL}) AS rejected_jobs_24h,
+            AND ${REGISTRY_JOB_DECISION_SQL}) AS rejected_jobs_24h,
         (SELECT COUNT(*) FROM jobs WHERE reserved_at IS NOT NULL AND reserved_at < ?4 AND completed_at IS NULL AND failed_at IS NULL) AS stale_reserved_jobs,
         (SELECT COUNT(*) FROM job_batches WHERE failed_jobs > 0 AND finished_at IS NULL) AS open_failed_batches,
         -- A rejection is a decision whatever its reason (parse failures carry
@@ -989,7 +972,6 @@ async function loadPipeline(db: D1Database, nowSec: number, sinceSec: number): P
       nowSec - CLAIM_STALE_SECONDS,
       nowSec - CLAIM_STALE_SECONDS,
       nowSec - RESERVED_STUCK_SECONDS,
-      DECISION_EXCEPTION_JSON,
     ]),
     all<SyncJobRow>(db, `
       SELECT name, cron, stale_after_seconds, last_run_at, last_status, last_error
