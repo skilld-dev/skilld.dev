@@ -9,7 +9,7 @@ export const TERMINAL_DISCOVERY_REJECTION_REASONS = [
   'repo_too_large_to_index',
 ] as const
 
-const reasonsSql = TERMINAL_DISCOVERY_REJECTION_REASONS.map(reason => `'${reason.replaceAll("'", "''")}'`).join(', ')
+const reasonsSql = TERMINAL_DISCOVERY_REJECTION_REASONS.map(reason => `'${reason.replaceAll('\'', '\'\'')}'`).join(', ')
 
 // Repository jobs record these decisions in failed_jobs for the submission UI.
 // A parse rejection includes the Skill path, so it matches by prefix.
