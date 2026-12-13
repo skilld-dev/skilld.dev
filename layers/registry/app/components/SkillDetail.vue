@@ -1571,7 +1571,6 @@ useHead(computed(() => ({
                   v-if="trendingAward"
                   :to="trendingAwardPath(trendingAward)"
                   class="skill-award"
-                  :aria-label="trendingAwardLabel(trendingAward)"
                   :title="trendingAwardLabel(trendingAward)"
                 >
                   <TrendingMark />
