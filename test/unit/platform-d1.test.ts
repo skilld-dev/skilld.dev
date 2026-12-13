@@ -200,6 +200,76 @@ describe('createPlatformD1', () => {
 
     expect(session.batch).toHaveBeenCalledWith([statement])
   })
+
+  it('retries a read-only batch rejected by an overloaded D1 database', async () => {
+    const prepare = vi.fn((sql: string) => ({
+      sql,
+      bind: vi.fn(function (this: unknown) { return this }),
+      first: vi.fn(),
+      run: vi.fn(),
+    }))
+    const batch = vi.fn()
+      .mockRejectedValueOnce(new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.'))
+      .mockResolvedValue([{ results: [{ total: 1 }] }, { results: [{ name: 'deploy' }] }])
+    const session = { prepare, batch, getBookmark: vi.fn(() => null) }
+    const db = { withSession: vi.fn(() => session) } as unknown as D1Database
+    const onWrite = vi.fn()
+
+    const platformDb = createPlatformD1({ DB: db } as Cloudflare.Env, {
+      sleep: async () => {},
+      onWrite,
+    }).database
+
+    const results = await platformDb.batch([
+      platformDb.prepare('SELECT COUNT(*) AS total FROM skills'),
+      platformDb.prepare('SELECT name FROM skills WHERE owner = ?').bind('acme'),
+    ])
+
+    expect(results).toEqual([{ results: [{ total: 1 }] }, { results: [{ name: 'deploy' }] }])
+    expect(batch).toHaveBeenCalledTimes(2)
+    expect(prepare).toHaveBeenCalledTimes(4)
+    expect(onWrite).not.toHaveBeenCalled()
+  })
+
+  it('does not replay a batch containing a write rejected by an overloaded D1 database', async () => {
+    const error = new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.')
+    const { db, session } = database(async () => null)
+    session.batch.mockRejectedValue(error)
+
+    const platformDb = createPlatformD1({ DB: db } as Cloudflare.Env, { sleep: async () => {} }).database
+
+    await expect(platformDb.batch([
+      platformDb.prepare('SELECT id FROM skills'),
+      platformDb.prepare('UPDATE skills SET like_count = 1'),
+    ])).rejects.toBe(error)
+    expect(session.batch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a read-only batch alive through a 2.5 s overload and enforces the 4 s budget', async () => {
+    vi.useFakeTimers({ now: 0 })
+    try {
+      const overloaded = () => new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.')
+      const { db, session } = database(async () => null)
+      session.batch.mockImplementation(async () => {
+        if (Date.now() < 2_500)
+          throw overloaded()
+        return [{ results: [{ id: 1 }] }]
+      })
+      const platformDb = createPlatformD1({ DB: db } as Cloudflare.Env, { random: () => 1 }).database
+
+      const settled = Promise.allSettled([
+        platformDb.batch([platformDb.prepare('SELECT id FROM skills')]),
+      ])
+      await vi.runAllTimersAsync()
+
+      expect((await settled)[0]).toEqual({ status: 'fulfilled', value: [{ results: [{ id: 1 }] }] })
+      expect(Date.now()).toBeGreaterThanOrEqual(2_500)
+      expect(Date.now()).toBeLessThanOrEqual(4_000)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('cloudflare bindings', () => {
