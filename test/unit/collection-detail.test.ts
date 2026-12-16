@@ -10,6 +10,7 @@ describe('collection detail endpoint', () => {
 
   beforeEach(async () => {
     vi.resetModules()
+    vi.stubGlobal('$fetch', vi.fn(async () => ({ items: [] })))
     vi.stubGlobal('defineEventHandler', (handler: EventHandler) => handler)
     sqlite = new Database(':memory:')
     sqlite.exec(`

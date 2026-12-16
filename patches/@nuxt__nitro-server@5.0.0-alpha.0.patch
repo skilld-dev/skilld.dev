@@ -1,0 +1,6 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -2014 +2014 @@
+-					preMerge: true
++					preMerge: false

@@ -1,9 +1,7 @@
 import type { ConfigEnv, TestProjectConfiguration, ViteUserConfig } from 'vitest/config'
-import { readFileSync, realpathSync } from 'node:fs'
-import { createRequire, findPackageJSON } from 'node:module'
+import { createRequire } from 'node:module'
 import { availableParallelism } from 'node:os'
-import { dirname } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { defineVitestConfig } from '@nuxt/test-utils/config'
 import { configDefaults } from 'vitest/config'
 
@@ -28,37 +26,17 @@ function isNuxtRuntimeEntry(file: string): boolean {
   return file.includes('/@nuxt/test-utils/') && file.includes('/runtime/entry')
 }
 
-/**
- * The Nitro runtime the production build bundles: the copy `@nuxt/nitro-server`
- * resolves, not the copy pnpm hoists.
- *
- * Two nitropack versions can be installed at once. On 2026-11-12 a Nuxt bump
- * moved the build to nitropack 2.13.6 while the hoisted copy stayed on the
- * patched 2.13.4. The cache tests kept passing against 2.13.4, and production
- * shipped the unpatched cache (Sentry SKILLD-5A).
- */
-function shippedNitropack(): string {
-  const packageOf = (specifier: string, from: string) => realpathSync(findPackageJSON(specifier, pathToFileURL(from))!)
-  const nitroServer = packageOf('@nuxt/nitro-server', packageOf('nuxt', fileURLToPath(import.meta.url)))
-  // Without its own dependency, Node falls back to pnpm's hoisted copy, which the build may not bundle.
-  if (!JSON.parse(readFileSync(nitroServer, 'utf8')).dependencies?.nitropack)
-    throw new Error('@nuxt/nitro-server no longer depends on nitropack. Point the nitropack aliases in vitest.config.ts at the copy the build bundles.')
-  return dirname(packageOf('nitropack', nitroServer))
-}
-
-const nitropack = shippedNitropack()
 const require = createRequire(import.meta.url)
+const nitroServer = createRequire(createRequire(require.resolve('nuxt/package.json')).resolve('@nuxt/nitro-server'))
 
 const nuxtVitestConfig = defineVitestConfig({
   resolve: {
     // Keep the object form: `defineVitestConfig` merges Nuxt's own aliases
     // (`#app`, `#imports`) into an object and drops them from an array.
     alias: {
+      '#internal/nuxt/host': nitroServer.resolve('./runtime/host/nuxt5.mjs'),
       '#nuxt-test-utils/h3': require.resolve('h3/generic'),
       '#checkin/checks': fileURLToPath(new URL('./test/fixtures/checkin-registry.ts', import.meta.url)),
-      // A prefix alias also matches `nitropack/runtime/meta`, a separate export, so map it first.
-      'nitropack/runtime/meta': `${nitropack}/runtime-meta.mjs`,
-      'nitropack/runtime': `${nitropack}/dist/runtime`,
     },
   },
   test: {
@@ -81,7 +59,7 @@ const nuxtVitestConfig = defineVitestConfig({
     exclude: [...configDefaults.exclude, 'test/e2e/**', '.claude/worktrees/**'],
     server: {
       deps: {
-        inline: ['axe-core', 'nitropack'],
+        inline: ['axe-core', '@nuxt/nitro-server'],
       },
     },
     environmentOptions: {

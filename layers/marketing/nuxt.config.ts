@@ -10,8 +10,8 @@ export default defineNuxtConfig({
   },
 
   routeRules: {
-    '/nuxt': { redirect: { to: '/frameworks/nuxt', statusCode: 301 } } as any,
+    '/nuxt': { redirect: { to: '/frameworks/nuxt', status: 301 } },
     // Agents guess /trending when they look for the trending board.
-    '/trending': { redirect: { to: '/skills/trending', statusCode: 301 } } as any,
+    '/trending': { redirect: { to: '/skills/trending', status: 301 } },
   },
 })
