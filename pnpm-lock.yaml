@@ -183,8 +183,8 @@ catalogs:
       specifier: 0.3.0
       version: 0.3.0
     '@harlan-zw/nuxt-cf-jobs':
-      specifier: 0.4.2
-      version: 0.4.2
+      specifier: 0.4.5
+      version: 0.4.5
     '@harlan-zw/nuxt-checkin':
       specifier: 0.4.3
       version: 0.4.3
@@ -445,7 +445,6 @@ overrides:
   unhead@^3.0.0: 3.5.5
 
 patchedDependencies:
-  '@harlan-zw/nuxt-cf-jobs@0.4.2': effbac76922787ba8c8c4aef0d9e841127beb8728523eda26002c56263eda99d
   '@nuxt/nitro-server@5.0.0-alpha.0': 45e66524b4a421b2f27ed11c4780c026dbb79456dce16c98df7517b84ff7b608
   '@nuxtjs/mcp-toolkit@0.22.0': b011e82728cf82e4b827ae0dec051d257c74b16819f2f304a9a7a86a62de1143
   hookable@5: 3b44da13a743bfa2eab02aef7246065e4dfd56e9878c206f34b51322832cfb2c
@@ -468,7 +467,7 @@ importers:
         version: 0.3.0
       '@harlan-zw/nuxt-cf-jobs':
         specifier: 'catalog:'
-        version: 0.4.2(patch_hash=effbac76922787ba8c8c4aef0d9e841127beb8728523eda26002c56263eda99d)(9823e69b447a46d4db44be80dff1e01a)
+        version: 0.4.5(9823e69b447a46d4db44be80dff1e01a)
       '@harlan-zw/nuxt-checkin':
         specifier: 'catalog:'
         version: 0.4.3(@nuxt/schema@4.7.0)(confbox@0.3.1)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.2.3)(mlly@1.8.2)(nuxt@5.0.0-alpha.0(ffe7d06e2acc800d2da605c97e892192))(oxc-parser@0.161.0)(rolldown@1.4.0)(unplugin@3.3.0(esbuild@0.28.2)(rolldown@1.4.0)(rollup@4.70.2)(vite@8.4.3(@types/node@26.4.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.1)))
@@ -1901,15 +1900,15 @@ packages:
     resolution: {integrity: sha512-XEPrZeKr3D/901ZnVfv5aXn7UMjER7XXkR1/M+LnzoEYwNfJBr/CPYk0q7/C82GxZmP30FqQCQv5hcq//e4b8A==}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0}
 
-  '@harlan-zw/nuxt-cf-jobs@0.4.2':
-    resolution: {integrity: sha512-qb+Tiv+Hhee1lgFluYQT8BwqCEqVko19rvcct8hfJtuGEEHd4ODDUB/4DT5Q6hJBtr5MP2WLxpCw6hdLGhW/NQ==}
+  '@harlan-zw/nuxt-cf-jobs@0.4.5':
+    resolution: {integrity: sha512-3Sn21TavsY6Zn46XIZIpqCsZMDzWL1MkTut+QS5z8EK7BSI8Gp0JWHkHUrRf7hY12X0pL9pwHAWMow3EzY4r+A==}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
       '@harlan-zw/nuxt-checkin': ^0.4.0
-      '@sentry/cloudflare': ^10.70.0 || ^11.0.0
+      '@sentry/cloudflare': ^10.70.0 || ^11.23.0
       nitro: ^3.0.0-0
-      nuxt: ^4.6.0 || ^5.0.0
+      nuxt: ^4.6.0 || ^5.0.0-0
       vite: ^8.0.0
     peerDependenciesMeta:
       '@harlan-zw/nuxt-checkin':
@@ -11529,7 +11528,7 @@ snapshots:
     dependencies:
       ohash: 2.0.12
 
-  '@harlan-zw/nuxt-cf-jobs@0.4.2(patch_hash=effbac76922787ba8c8c4aef0d9e841127beb8728523eda26002c56263eda99d)(9823e69b447a46d4db44be80dff1e01a)':
+  '@harlan-zw/nuxt-cf-jobs@0.4.5(9823e69b447a46d4db44be80dff1e01a)':
     dependencies:
       '@harlan-zw/nuxt-cloudflare': 0.6.4(eda7aa344e40871dd5e05a94ff0e18b3)
       '@nuxt/kit': 4.7.0(@nuxt/schema@4.7.0)(confbox@0.3.1)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.2.3)(mlly@1.8.2)(oxc-parser@0.161.0)(rolldown@1.4.0)(unplugin@3.3.0(esbuild@0.28.2)(rolldown@1.4.0)(rollup@4.70.2)(vite@8.4.3(@types/node@26.4.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.1)))
@@ -13713,7 +13712,7 @@ snapshots:
 
   '@nuxt/schema@4.7.0':
     dependencies:
-      '@vue/shared': 3.5.46
+      '@vue/shared': 3.5.47
       defu: 6.1.7
       nostics: 1.4.0
       pathe: 2.0.3
