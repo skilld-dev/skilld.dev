@@ -57,7 +57,7 @@ minimumReleaseAgeExclude:
   - '@nuxtjs/robots@7.0.2 || 7.1.0 || 7.3.1'
   - '@nuxtjs/sitemap@9.1.0 || 9.4.1'
   - nuxt-og-image@7.0.3 || 7.2.1
-  - nuxt-ai-ready@3.5.0 || 3.6.2
+  - nuxt-ai-ready@3.5.0 || 3.6.2 || 3.7.1
   - nuxt-skew-protection@2.0.2 || 2.0.6 || 2.0.7 || 2.1.1
   - nuxt-schema-org@7.0.1 || 7.1.2
   - nuxt-seo-utils@9.0.0 || 9.1.1
@@ -235,7 +235,7 @@ overrides:
   '@unhead/bundler@^3.0.0': 3.5.5
   '@unhead/vue@^3.0.0': 3.5.5
   # Preserve the Markdown cache bypass on Nitro 3. See harlan-zw/nuxt-ai-ready#299.
-  nuxt-ai-ready: 3.7.0
+  nuxt-ai-ready: 3.7.1
   nuxt-og-image: 7.2.1
   nuxt-schema-org: 7.1.2
   nuxt-seo-utils: 9.1.1
@@ -254,8 +254,6 @@ patchedDependencies:
   # H3 cannot premerge the overlapping index, route-target and payload rules.
   # Use the same plain compiler until Nitro exposes the H3 option.
   nitro@3.0.261211-rc: patches/nitro@3.0.261211-rc.patch
-  # Temporary Nuxt 5 prerelease support until harlan-nuxt ships.
-  nuxt-ai-ready@3.7.0: patches/nuxt-ai-ready@3.7.0.patch
   ocache@0.3.2: patches/ocache@0.3.2.patch
 catalog:
   '@antfu/eslint-config': ^9.3.0
