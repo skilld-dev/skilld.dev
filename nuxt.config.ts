@@ -1007,3 +1007,5 @@ export default defineNuxtConfig({
     server: hasSentryAuthToken ? 'hidden' : false,
   },
 })
+
+// Exercise the pull request HTML check without changing the rendered site.
