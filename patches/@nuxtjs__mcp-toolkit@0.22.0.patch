@@ -5,3 +5,137 @@ diff --git a/dist/module.mjs b/dist/module.mjs
      }
 -    forceH3ResolutionViaNitropack(nitroConfig);
      markSecureExecExternal(nitroConfig);
+diff --git a/dist/runtime/server/mcp/badge-image.js b/dist/runtime/server/mcp/badge-image.js
+--- a/dist/runtime/server/mcp/badge-image.js
++++ b/dist/runtime/server/mcp/badge-image.js
+@@ -1,2 +1,2 @@
+-import { defineEventHandler, getQuery, setHeader } from "h3";
++import { defineEventHandler, getQuery, setHeader } from "nitro/h3";
+ const IDE_CONFIG = {
+diff --git a/dist/runtime/server/mcp/compat.js b/dist/runtime/server/mcp/compat.js
+--- a/dist/runtime/server/mcp/compat.js
++++ b/dist/runtime/server/mcp/compat.js
+@@ -5,3 +5,3 @@
+   getRequestWebStream
+-} from "h3";
++} from "nitro/h3";
+ const asCompat = (event) => event;
+diff --git a/dist/runtime/server/mcp/deeplink.js b/dist/runtime/server/mcp/deeplink.js
+--- a/dist/runtime/server/mcp/deeplink.js
++++ b/dist/runtime/server/mcp/deeplink.js
+@@ -1,2 +1,2 @@
+-import { defineEventHandler, getRequestURL, getQuery, setHeader } from "h3";
++import { defineEventHandler, getRequestURL, getQuery, setHeader } from "nitro/h3";
+ import mcpConfig from "#nuxt-mcp-toolkit/config.mjs";
+diff --git a/dist/runtime/server/mcp/definitions/cache.js b/dist/runtime/server/mcp/definitions/cache.js
+--- a/dist/runtime/server/mcp/definitions/cache.js
++++ b/dist/runtime/server/mcp/definitions/cache.js
+@@ -1,2 +1,2 @@
+-import { defineCachedFunction } from "nitropack/runtime";
++import { defineCachedFunction } from "nitro/cache";
+ const DURATION_UNITS = {
+diff --git a/dist/runtime/server/mcp/definitions/extract-tool-names.js b/dist/runtime/server/mcp/definitions/extract-tool-names.js
+--- a/dist/runtime/server/mcp/definitions/extract-tool-names.js
++++ b/dist/runtime/server/mcp/definitions/extract-tool-names.js
+@@ -1,2 +1,2 @@
+-import { readBody } from "h3";
++import { readBody } from "nitro/h3";
+ export function parseToolCallNames(body) {
+diff --git a/dist/runtime/server/mcp/definitions/tools.js b/dist/runtime/server/mcp/definitions/tools.js
+--- a/dist/runtime/server/mcp/definitions/tools.js
++++ b/dist/runtime/server/mcp/definitions/tools.js
+@@ -1,2 +1,2 @@
+-import { isError as isH3Error } from "h3";
++import { isError as isH3Error } from "nitro/h3";
+ import { enrichNameTitle } from "./utils.js";
+diff --git a/dist/runtime/server/mcp/handler.js b/dist/runtime/server/mcp/handler.js
+--- a/dist/runtime/server/mcp/handler.js
++++ b/dist/runtime/server/mcp/handler.js
+@@ -1,2 +1,2 @@
+-import { getRouterParam } from "h3";
++import { getRouterParam } from "nitro/h3";
+ import { filterRawDefinitions } from "./definitions/listings.js";
+diff --git a/dist/runtime/server/mcp/logger.js b/dist/runtime/server/mcp/logger.js
+--- a/dist/runtime/server/mcp/logger.js
++++ b/dist/runtime/server/mcp/logger.js
+@@ -1,2 +1,4 @@
+-import { useEvent } from "nitropack/runtime";
++import { useRequest } from "nitro/context";
++import { H3Event } from "nitro/h3";
++const useEvent = () => new H3Event(useRequest());
+ import { getHeader } from "./compat.js";
+diff --git a/dist/runtime/server/mcp/notifications.js b/dist/runtime/server/mcp/notifications.js
+--- a/dist/runtime/server/mcp/notifications.js
++++ b/dist/runtime/server/mcp/notifications.js
+@@ -1,3 +1,5 @@
+ import { LoggingLevelSchema, SetLevelRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+-import { useEvent } from "nitropack/runtime";
++import { useRequest } from "nitro/context";
++import { H3Event } from "nitro/h3";
++const useEvent = () => new H3Event(useRequest());
+ import { getSdkServer } from "./internals.js";
+diff --git a/dist/runtime/server/mcp/oauth-metadata.js b/dist/runtime/server/mcp/oauth-metadata.js
+--- a/dist/runtime/server/mcp/oauth-metadata.js
++++ b/dist/runtime/server/mcp/oauth-metadata.js
+@@ -1,2 +1,2 @@
+-import { defineEventHandler, setResponseStatus, setResponseHeader } from "h3";
++import { defineEventHandler, setResponseStatus, setResponseHeader } from "nitro/h3";
+ export default defineEventHandler((event) => {
+diff --git a/dist/runtime/server/mcp/providers/node.js b/dist/runtime/server/mcp/providers/node.js
+--- a/dist/runtime/server/mcp/providers/node.js
++++ b/dist/runtime/server/mcp/providers/node.js
+@@ -1,3 +1,3 @@
+ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+-import { useStorage } from "nitropack/runtime";
++import { useKV as useStorage } from "nitro/kv";
+ import { getHeader, getNodeResponse, toWebRequest } from "../compat.js";
+diff --git a/dist/runtime/server/mcp/providers/security.js b/dist/runtime/server/mcp/providers/security.js
+--- a/dist/runtime/server/mcp/providers/security.js
++++ b/dist/runtime/server/mcp/providers/security.js
+@@ -1,2 +1,2 @@
+-import { getRequestURL } from "h3";
++import { getRequestURL } from "nitro/h3";
+ import { getHeader } from "../compat.js";
+diff --git a/dist/runtime/server/mcp/server.js b/dist/runtime/server/mcp/server.js
+--- a/dist/runtime/server/mcp/server.js
++++ b/dist/runtime/server/mcp/server.js
+@@ -1,2 +1,4 @@
+-import { useEvent } from "nitropack/runtime";
++import { useRequest } from "nitro/context";
++import { H3Event } from "nitro/h3";
++const useEvent = () => new H3Event(useRequest());
+ const registrations = /* @__PURE__ */ new WeakMap();
+diff --git a/dist/runtime/server/mcp/session-state.js b/dist/runtime/server/mcp/session-state.js
+--- a/dist/runtime/server/mcp/session-state.js
++++ b/dist/runtime/server/mcp/session-state.js
+@@ -1,2 +1,2 @@
+-import { useStorage } from "nitropack/runtime";
++import { useKV as useStorage } from "nitro/kv";
+ import { getHeader } from "./compat.js";
+diff --git a/dist/runtime/server/mcp/session.js b/dist/runtime/server/mcp/session.js
+--- a/dist/runtime/server/mcp/session.js
++++ b/dist/runtime/server/mcp/session.js
+@@ -1,2 +1,5 @@
+-import { useStorage, useEvent } from "nitropack/runtime";
++import { useKV as useStorage } from "nitro/kv";
++import { useRequest } from "nitro/context";
++import { H3Event } from "nitro/h3";
++const useEvent = () => new H3Event(useRequest());
+ import { getHeader } from "./compat.js";
+diff --git a/dist/runtime/server/mcp/utils.js b/dist/runtime/server/mcp/utils.js
+--- a/dist/runtime/server/mcp/utils.js
++++ b/dist/runtime/server/mcp/utils.js
+@@ -1,4 +1,4 @@
+ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+-import { createError, eventHandler, readBody, sendRedirect } from "h3";
+-import { useNitroApp } from "nitropack/runtime";
++import { createError, eventHandler, readBody, sendRedirect } from "nitro/h3";
++import { useNitroApp } from "nitro/app";
+ import { consola } from "consola";
+diff --git a/dist/runtime/server/plugins/llms.js b/dist/runtime/server/plugins/llms.js
+--- a/dist/runtime/server/plugins/llms.js
++++ b/dist/runtime/server/plugins/llms.js
+@@ -1,2 +1,2 @@
+-import { defineNitroPlugin } from "nitropack/runtime";
++import { definePlugin as defineNitroPlugin } from "nitro";
+ import config from "#nuxt-mcp-toolkit/config.mjs";
