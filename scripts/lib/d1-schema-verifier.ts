@@ -129,8 +129,8 @@ export type CfJobsPackageVerificationResult
     | { _tag: 'fail', issues: PackageContractIssue[] }
 
 export const CF_JOBS_SCHEMA_CONTRACT = {
-  // The 0.4.2 distributed schema preserves these nine indexes and predicates.
-  version: '0.4.2',
+  // The 0.4.5 distributed schema preserves these eleven indexes and predicates.
+  version: '0.4.5',
   indexes: [
     {
       name: 'idx_job_batches_site',
@@ -175,6 +175,12 @@ export const CF_JOBS_SCHEMA_CONTRACT = {
       distributedSql: 'CREATE INDEX IF NOT EXISTS idx_jobs_sync_dedup ON jobs (site_id, job_type) WHERE site_id IS NOT NULL',
     },
     {
+      name: 'idx_jobs_pending_settlement',
+      tableName: 'jobs',
+      sql: 'CREATE INDEX idx_jobs_pending_settlement ON jobs(completed_at) WHERE completed_at IS NOT NULL AND json_extract(payload, \'$._cfJobsSettlement.done\') = 0',
+      distributedSql: 'CREATE INDEX IF NOT EXISTS idx_jobs_pending_settlement ON jobs (completed_at) WHERE completed_at IS NOT NULL AND json_extract(payload, \'$._cfJobsSettlement.done\') = 0',
+    },
+    {
       name: 'idx_failed_jobs_site_failed_at',
       tableName: 'failed_jobs',
       sql: 'CREATE INDEX idx_failed_jobs_site_failed_at ON failed_jobs(site_id, failed_at)',
@@ -185,6 +191,12 @@ export const CF_JOBS_SCHEMA_CONTRACT = {
       tableName: 'failed_jobs',
       sql: 'CREATE INDEX idx_failed_jobs_batch_failed_at ON failed_jobs(batch_id, failed_at)',
       distributedSql: 'CREATE INDEX IF NOT EXISTS idx_failed_jobs_batch_failed_at ON failed_jobs (batch_id, failed_at)',
+    },
+    {
+      name: 'idx_failed_jobs_pending_settlement',
+      tableName: 'failed_jobs',
+      sql: 'CREATE INDEX idx_failed_jobs_pending_settlement ON failed_jobs(failed_at) WHERE json_extract(payload, \'$._cfJobsSettlement.done\') = 0',
+      distributedSql: 'CREATE INDEX IF NOT EXISTS idx_failed_jobs_pending_settlement ON failed_jobs (failed_at) WHERE json_extract(payload, \'$._cfJobsSettlement.done\') = 0',
     },
   ] satisfies RequiredSchemaIndex[],
 } as const
