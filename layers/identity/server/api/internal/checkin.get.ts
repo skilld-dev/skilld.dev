@@ -1,6 +1,6 @@
 import { resolveCloudflareBindings } from '@harlan-zw/nuxt-cloudflare/bindings'
 import { defineEventHandler, getHeader, HTTPError, setHeader } from 'h3'
-import { useRuntimeConfig } from 'nitropack/runtime'
+import { useRuntimeConfig } from 'nitro/runtime-config'
 import { isValidCheckinAuthorization } from '../../utils/checkin-auth'
 import { buildDailyHealthCheck, frontDoorFetcher } from '../../utils/daily-health-check'
 import { runDailyHealthChecks } from '../../utils/daily-health-checkin'

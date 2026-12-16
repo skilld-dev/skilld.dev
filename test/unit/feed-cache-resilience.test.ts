@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-10-05T12:00:00Z'))
   vi.resetModules()
+  vi.stubGlobal('$fetch', vi.fn(async () => ({ items: [] })))
   boundary.all.mockReset().mockResolvedValue({ results: [] })
   boundary.board.mockReset().mockResolvedValue({ entries: [], namedSkills: [], fallback: [] })
   storage = new Map()

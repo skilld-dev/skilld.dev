@@ -1,0 +1,7 @@
+diff --git a/dist/module.mjs b/dist/module.mjs
+--- a/dist/module.mjs
++++ b/dist/module.mjs
+@@ -321,3 +321,2 @@
+     }
+-    forceH3ResolutionViaNitropack(nitroConfig);
+     markSecureExecExternal(nitroConfig);
