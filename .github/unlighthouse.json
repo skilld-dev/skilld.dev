@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "profile": "html-mobile-v2",
+  "repository": "skilld-dev/skilld.dev",
+  "revision": "3f4228f56053c5c09513fb656e642633e525fac4",
+  "pages": [
+    {
+      "path": "/",
+      "title": true,
+      "description": true,
+      "main": true,
+      "lang": true,
+      "alt": true,
+      "button": true,
+      "link": true,
+      "label": true,
+      "headings": true,
+      "viewport": true,
+      "doctype": true
+    },
+    {
+      "path": "/skills/trending",
+      "title": true,
+      "description": true,
+      "main": true,
+      "lang": true,
+      "alt": "notApplicable",
+      "button": true,
+      "link": true,
+      "label": true,
+      "headings": true,
+      "viewport": true,
+      "doctype": true
+    },
+    {
+      "path": "/skills/demos",
+      "title": true,
+      "description": true,
+      "main": true,
+      "lang": true,
+      "alt": true,
+      "button": true,
+      "link": true,
+      "label": true,
+      "headings": true,
+      "viewport": true,
+      "doctype": true
+    }
+  ]
+}
