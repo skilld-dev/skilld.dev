@@ -1,3 +1,4 @@
+import type { SQLInputValue } from 'node:sqlite'
 import type { SqliteD1 } from './helpers/d1-sqlite'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
@@ -246,6 +247,49 @@ describe('purpose records', () => {
     finally { sqlite.close() }
   })
 
+  it('excludes blocked identities without a correlated JSON scan across a large inventory', async () => {
+    const sqlite = createSqliteD1(allMigrations())
+    try {
+      const insertRepo = sqlite.raw.prepare('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (?,?,3)')
+      const insertJob = sqlite.raw.prepare(`INSERT INTO jobs(id,queue,job_type,payload,available_at)
+        VALUES (?,'repo-review-sync','registry/repository-purpose',?,0)`)
+      for (let i = 0; i < 80; i++) {
+        const repo = `repo-${String(i).padStart(3, '0')}`
+        insertRepo.run('org', repo)
+        if (i < 40)
+          insertJob.run(repo, JSON.stringify({ owner: 'org', repo }))
+      }
+      // Duplicate and incomplete payloads must not exclude unrelated repositories.
+      insertJob.run('duplicate', JSON.stringify({ owner: 'org', repo: 'repo-000' }))
+      insertJob.run('incomplete', '{}')
+      sqlite.raw.exec(`INSERT INTO failed_jobs(id,queue,job_type,payload,exception,attempts,max_attempts,failed_at)
+        VALUES ('recent','repo-review-sync','registry/repository-purpose','{"owner":"org","repo":"repo-040"}','Unavailable',5,5,99999),
+          ('boundary','repo-review-sync','registry/repository-purpose','{"owner":"org","repo":"repo-041"}','Unavailable',5,5,13600)`)
+      const { db, statements } = recordingDb(sqlite)
+      expect(await listRepositoryPurposeCandidates(db, 100000)).toEqual(
+        Array.from({ length: 25 }, (_, i) => ({ owner: 'org', repo: `repo-${String(i + 41).padStart(3, '0')}` })),
+      )
+
+      for (const { sql, values } of statements) {
+        const plan = queryPlan(sqlite, sql, values)
+        const correlatedScans = plan.filter((step) => {
+          if (!step.detail.includes('VIRTUAL TABLE'))
+            return false
+          let parent = plan.find(row => row.id === step.parent)
+          while (parent) {
+            if (parent.detail.includes('CORRELATED'))
+              return true
+            const parentId = parent.parent
+            parent = plan.find(row => row.id === parentId)
+          }
+          return false
+        })
+        expect(correlatedScans).toEqual([])
+      }
+    }
+    finally { sqlite.close() }
+  })
+
   it.each([40, 64])('persists %s character commits and reuses only the same source and prompt', async (length) => {
     const sourceCommit = 'a'.repeat(length)
     const evidence = { ...evidenceFixture, sourceCommit }
@@ -342,15 +386,15 @@ describe('purpose records', () => {
 })
 
 /** Wraps the D1 facade so every bound statement can be explained after the call. */
-function recordingDb(sqlite: SqliteD1): { db: D1Database, statements: Array<{ sql: string, values: unknown[] }> } {
-  const statements: Array<{ sql: string, values: unknown[] }> = []
+function recordingDb(sqlite: SqliteD1): { db: D1Database, statements: Array<{ sql: string, values: SQLInputValue[] }> } {
+  const statements: Array<{ sql: string, values: SQLInputValue[] }> = []
   const prepare = sqlite.db.prepare.bind(sqlite.db)
   const db = {
     prepare(sql: string) {
       const statement = prepare(sql)
       return {
         ...statement,
-        bind: (...values: unknown[]) => {
+        bind: (...values: SQLInputValue[]) => {
           statements.push({ sql, values })
           return statement.bind(...values)
         },
@@ -360,12 +404,15 @@ function recordingDb(sqlite: SqliteD1): { db: D1Database, statements: Array<{ sq
   return { db, statements }
 }
 
-function planDetails(sqlite: SqliteD1, sql: string, values: unknown[]): string[] {
-  const expanded: unknown[] = []
+function planDetails(sqlite: SqliteD1, sql: string, values: SQLInputValue[]): string[] {
+  return queryPlan(sqlite, sql, values).map(row => row.detail)
+}
+
+function queryPlan(sqlite: SqliteD1, sql: string, values: SQLInputValue[]): Array<{ id: number, parent: number, detail: string }> {
+  const expanded: SQLInputValue[] = []
   const normalized = sql.replace(/\?(\d+)/g, (_, raw: string) => {
-    expanded.push(values[Number(raw) - 1])
+    expanded.push(values[Number(raw) - 1]!)
     return '?'
   })
-  return (sqlite.raw.prepare(`EXPLAIN QUERY PLAN ${normalized}`).all(...expanded) as Array<{ detail: string }>)
-    .map(row => row.detail)
+  return sqlite.raw.prepare(`EXPLAIN QUERY PLAN ${normalized}`).all(...expanded) as Array<{ id: number, parent: number, detail: string }>
 }

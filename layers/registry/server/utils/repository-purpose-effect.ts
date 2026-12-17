@@ -46,7 +46,8 @@ export async function listRepositoryPurposeCandidates(
     LEFT JOIN repository_purpose p ON p.owner=r.owner AND p.repo=r.repo
     WHERE r.broken_since IS NULL AND r.repo_skill_count>0
       AND (p.owner IS NULL OR p.prompt_version!=?1 OR p.model_id!=?3 OR p.evaluated_at<?2 OR r.pushed_at>p.evaluated_at)
-      AND NOT EXISTS (SELECT 1 FROM json_each(?4) AS b WHERE b.value=r.owner||'/'||r.repo)
+      -- An uncorrelated list builds membership once instead of scanning JSON for each Repository.
+      AND r.owner||'/'||r.repo NOT IN (SELECT value FROM json_each(?4))
       AND NOT EXISTS (
         SELECT 1 FROM repository_purpose_input_errors e
         WHERE e.owner=r.owner AND e.repo=r.repo
