@@ -108,7 +108,7 @@ export const AGENT_TARGETS: readonly AgentTarget[] = [
     id: 'hermes',
     label: 'Hermes Agent',
     projectDir: '.hermes/skills',
-    verify: 'Start a new Hermes session. Verify with /skills. Project Skills load after hermes skills trust.',
+    verify: 'For a project install, review the repository and its skills. If you trust them, run hermes skills trust from the repository root. Start a new Hermes session and check /skills.',
   },
   {
     id: 'kiro',
