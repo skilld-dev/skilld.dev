@@ -114,7 +114,7 @@ function copyFrom(next: CommandMode) {
               Run once off
             </h2>
             <p class="text-xs leading-relaxed text-muted">
-              Nothing lands on disk. Nothing to clean up.
+              Run skips installation. Your Agent may still change files.
             </p>
           </div>
           <div class="flex items-center gap-2 rounded-lg border border-default bg-muted py-1 pr-1 pl-3 text-xs">
@@ -321,7 +321,7 @@ function copyFrom(next: CommandMode) {
           v-if="mode === 'run'"
           class="text-xs leading-relaxed text-muted"
         >
-          Nothing lands on disk. Nothing to clean up.
+          Run skips installation. Your Agent may still change files.
         </p>
         <SkillRunFlag
           v-if="mode === 'run' && runFlag"

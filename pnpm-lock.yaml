@@ -320,6 +320,9 @@ catalogs:
     fflate:
       specifier: ^0.8.3
       version: 0.8.3
+    github-slugger:
+      specifier: ^2.0.0
+      version: 2.0.0
     h3:
       specifier: 2.1.1
       version: 2.1.1
@@ -543,6 +546,9 @@ importers:
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
+      github-slugger:
+        specifier: 'catalog:'
+        version: 2.0.0
       h3:
         specifier: 'catalog:'
         version: 2.1.1(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.2(patch_hash=7a5a9f1195b7a112bd6693010547d69a48c3a17eb1aa2aeaf6dc0ddf47ed3ba6))
