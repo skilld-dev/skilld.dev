@@ -75,12 +75,15 @@ async function packRegistryTree(entry: RegistryEntry) {
 }
 
 async function encodeTree(entry: unknown, source: 'artifact' | 'registry') {
-  if (source === 'registry' && isRegistryEntry(entry) && entry.body.tree.length > ENTRIES_PER_PART && entry.body.tree.length <= MAX_ENTRIES) {
-    const encoded = await packRegistryTree(entry)
+  const registry = source === 'registry' && isRegistryEntry(entry) && entry.body.tree.length <= MAX_ENTRIES ? entry : undefined
+  // Most trees fit in one group. Reuse their JSON unless the header pushes them over the limit.
+  const single = registry && registry.body.tree.length > ENTRIES_PER_PART ? undefined : JSON.stringify(entry)
+  if (registry && (single === undefined || Buffer.byteLength(single) > MAX_BYTES)) {
+    const encoded = await packRegistryTree(registry)
     if (encoded)
       return encoded
   }
-  const raw = JSON.stringify(entry)
+  const raw = single ?? JSON.stringify(entry)
   const bytes = Buffer.byteLength(raw)
   if (bytes < MIN_BYTES || bytes > MAX_BYTES)
     return { bytes, value: raw }

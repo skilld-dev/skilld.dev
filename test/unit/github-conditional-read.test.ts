@@ -162,6 +162,27 @@ describe('getGithubJson', () => {
     expect(response.data).toEqual(body)
   })
 
+  it('separates the ETag and header when one group fits just below 4 MiB', async () => {
+    const kv = memoryKv()
+    const tree = Array.from({ length: 2048 }, (_, i) => ({ path: String(i), type: 'blob' }))
+    const remaining = 4 * 1024 * 1024 - 32 - JSON.stringify(tree).length
+    for (const entry of tree)
+      entry.path += 'a'.repeat(Math.floor(remaining / tree.length))
+    tree[0]!.path += 'b'.repeat(remaining % tree.length)
+    const body = { ...treeBody, tree }
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => new Headers(init.headers).has('if-none-match')
+      ? new Response(null, { status: 304 })
+      : Response.json(body, { headers: { etag: treeEtag } }))
+    const bindings = { GITHUB_TOKEN: 'registry-token', KV_CACHE: kv }
+    await getGithubJson(treePath, bindings)
+    const raw = JSON.stringify({ etag: treeEtag, body })
+    expect(raw.length).toBeGreaterThan(4 * 1024 * 1024)
+    expect((await kv.get(treeKey))!.length).toBeLessThan(raw.length)
+    const response = await getGithubJson(treePath, bindings)
+    expect(response.status).toBe(304)
+    expect(response.data).toEqual(body)
+  })
+
   it('reads a legacy tree entry on 304 without rewriting it', async () => {
     const kv = memoryKv()
     await kv.put(treeKey, JSON.stringify({ etag: treeEtag, body: treeBody }))
