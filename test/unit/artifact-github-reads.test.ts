@@ -5,6 +5,7 @@ import type { TrustedRoot } from '../../layers/artifact-delivery/server/utils/tr
 import type { ArtifactSignerBindings } from '../../workers/artifact-signer/src/handler'
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
+import * as wideEvents from '@harlan-zw/nuxt-wide-events/standalone'
 import { describe, expect, it, vi } from 'vitest'
 import { artifactAttestationSchema } from '../../layers/artifact-delivery/server/schemas/contracts'
 import {
@@ -228,6 +229,46 @@ describe('two first runs of one Skill', () => {
 })
 
 describe('the KV store for immutable GitHub answers', () => {
+  it('stores a smaller public tree under the same key and reads both formats', async () => {
+    const tree = {
+      sha: ROOT_TREE,
+      truncated: false,
+      tree: Array.from({ length: 500 }, (_, index) => ({
+        path: `skills/example-${index}/SKILL.md`,
+        mode: '100644',
+        type: 'blob',
+        sha: createHash('sha1').update(String(index)).digest('hex'),
+        size: 1024,
+      })),
+    }
+    const raw = JSON.stringify(tree)
+    let stored = raw
+    const put = vi.fn(async (_key: string, value: string) => {
+      stored = value
+    })
+    const cache = createKvGithubObjectCache({
+      get: async () => JSON.parse(stored),
+      put,
+    } as unknown as KVNamespace)
+    const key = `tree:${ROOT_TREE}:recursive`
+    await expect(cache.get(key)).resolves.toEqual(tree)
+    using events = vi.spyOn(wideEvents, 'createWideEvent')
+    await cache.put(key, tree)
+    expect(put).toHaveBeenCalledWith(`artifact-github:v1:${key}`, stored, { expirationTtl: 30 * 24 * 60 * 60 })
+    expect(stored.length).toBeLessThan(raw.length / 2)
+    expect(events).toHaveBeenCalledWith({
+      'operation': 'github-tree-cache-write',
+      'outcome': 'success',
+      'cache.source': 'artifact',
+      'cache.rawBytes': raw.length,
+      'cache.storedBytes': stored.length,
+    })
+    await expect(cache.get(key)).resolves.toEqual(tree)
+
+    stored = JSON.stringify({ ...JSON.parse(stored) as object, data: 'bm90IGd6aXA=' })
+    await expect(cache.get(key)).resolves.toBeNull()
+  })
+
   it('reads GitHub when KV fails, so a KV outage never fails a build', async () => {
     const cache = createKvGithubObjectCache({
       get: vi.fn(async () => Promise.reject(new Error('KV GET failed: 503'))),
