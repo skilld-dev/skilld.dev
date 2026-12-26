@@ -5,6 +5,7 @@ import type { ArtifactBuildDependencies } from './build'
 import type { GithubObjectCache, GithubReadFailure, PublicGithubSourceClient } from './github-source'
 import { createWideEvent } from '@harlan-zw/nuxt-wide-events/standalone'
 import { z } from 'zod'
+import { decodeGithubTreeCacheValue, putGithubTreeCacheValue } from '#server/utils/github-tree-cache'
 import { emitOperationalEvent } from '#server/utils/operational-event'
 import { ANTHROPIC_HAIKU_MODEL, createAnthropicChatModel } from '#shared/server/ai-gateway'
 import { createGithubCredential, isolateInstallationTokenCache } from '#shared/server/github-app-credential'
@@ -148,14 +149,26 @@ export function createKvGithubObjectCache(kv: KVNamespace): GithubObjectCache {
     reason: error instanceof Error ? error.message : String(error),
   }))
   return {
-    get: async key => await kv.get(`${GITHUB_OBJECT_CACHE_PREFIX}${key}`, 'json').catch((error: unknown) => {
-      report('read-failed', error)
-      return null
-    }),
+    get: async (key) => {
+      const value = await kv.get(`${GITHUB_OBJECT_CACHE_PREFIX}${key}`, 'json').catch((error: unknown) => {
+        report('read-failed', error)
+        return null
+      })
+      if (!key.startsWith('tree:') || value === null)
+        return value
+      return decodeGithubTreeCacheValue(value).catch(() => {
+        report('read-failed', new Error('Invalid cached GitHub tree'))
+        return null
+      })
+    },
     put: async (key, value) => {
-      await kv.put(`${GITHUB_OBJECT_CACHE_PREFIX}${key}`, JSON.stringify(value), {
-        expirationTtl: GITHUB_OBJECT_CACHE_TTL_SECONDS,
-      }).catch((error: unknown) => report('write-failed', error))
+      const cacheKey = `${GITHUB_OBJECT_CACHE_PREFIX}${key}`
+      const raw = JSON.stringify(value)
+      const expirationTtl = GITHUB_OBJECT_CACHE_TTL_SECONDS
+      const write = key.startsWith('tree:')
+        ? putGithubTreeCacheValue(kv, cacheKey, raw, { source: 'artifact', expirationTtl })
+        : kv.put(cacheKey, raw, { expirationTtl })
+      await write.catch((error: unknown) => report('write-failed', error))
     },
   }
 }

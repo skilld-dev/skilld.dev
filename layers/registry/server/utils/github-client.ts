@@ -7,6 +7,7 @@ import type {
   InstallationTokenCache,
 } from '#shared/server/github-app-credential'
 import { z } from 'zod'
+import { decodeGithubTreeCacheValue, putGithubTreeCacheValue } from '#server/utils/github-tree-cache'
 import {
   createGithubCredential,
   GITHUB_RATE_LIMIT_MESSAGE,
@@ -16,7 +17,6 @@ import {
   readWithGithubCredential,
   staticGithubCredential,
 } from '#shared/server/github-app-credential'
-import { decodeGithubTreeCacheValue, encodeGithubTreeCacheValue } from './github-tree-cache-codec'
 
 const API_BASE = 'https://api.github.com'
 const GRAPHQL_URL = 'https://api.github.com/graphql'
@@ -331,14 +331,10 @@ async function ghRequest<T>(
   const newEtag = res.headers.get('etag')
   if (newEtag && cache) {
     const raw = JSON.stringify({ etag: newEtag, body })
-    const value = isTree
-      ? await encodeGithubTreeCacheValue(raw).catch(() => {
-          emitOperationalEvent(createWideEvent({ operation: 'github-etag-cache-compress', outcome: 'failed' }))
-          return raw
-        })
-      : raw
-    await cache.put(cacheKey, value, { expirationTtl: ETAG_TTL })
-      .catch(() => emitOperationalEvent(createWideEvent({ operation: 'github-etag-cache-write', outcome: 'failed' })))
+    const write = isTree
+      ? putGithubTreeCacheValue(cache, cacheKey, raw, { source: 'registry', expirationTtl: ETAG_TTL })
+      : cache.put(cacheKey, raw, { expirationTtl: ETAG_TTL })
+    await write.catch(() => emitOperationalEvent(createWideEvent({ operation: 'github-etag-cache-write', outcome: 'failed' })))
   }
 
   return { status: res.status, data: body, rateLimit, notModified: false }
