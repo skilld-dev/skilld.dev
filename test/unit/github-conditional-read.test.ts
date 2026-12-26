@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer'
+import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getGithubJson } from '../../layers/registry/server/utils/github-client'
 
@@ -126,6 +128,19 @@ describe('getGithubJson', () => {
       expect((await getGithubJson(treePath, bindings)).status).toBe(200)
     }
     expect(seen).toEqual([null, treeEtag, null, null, null])
+  })
+
+  it('keeps a dense tree below 4 MiB readable by the original single-gzip reader', async () => {
+    const kv = memoryKv()
+    const body = { ...treeBody, tree: Array.from({ length: 16_384 }, (_, i) => ({ ...treeBody.tree[0], path: `skills/${i}` })) }
+    vi.stubGlobal('fetch', async () => Response.json(body, { headers: { etag: treeEtag } }))
+    await getGithubJson(treePath, { GITHUB_TOKEN: 'registry-token', KV_CACHE: kv })
+
+    const raw = JSON.stringify({ etag: treeEtag, body })
+    expect(raw.length).toBeLessThan(4 * 1024 * 1024)
+    const cached = await kv.get<{ _skilldCache: string, data: string }>(treeKey, 'json')
+    expect(cached?._skilldCache).toBe('skilld-github-tree-gzip-v1')
+    expect(gunzipSync(Buffer.from(cached!.data, 'base64')).toString()).toBe(raw)
   })
 
   it('compresses trees with fewer entries when long paths exceed 4 MiB', async () => {

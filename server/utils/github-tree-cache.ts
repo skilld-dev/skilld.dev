@@ -14,8 +14,6 @@ const MAX_TREE_BYTES = 18 * 1024 * 1024
 const MAX_STORED_BYTES = 8 * 1024 * 1024
 const MAX_ENTRIES = 100_000
 const ENTRIES_PER_PART = 2048
-// At about 256 bytes per GitHub entry, avoid building a single 4 MiB string.
-const GROUP_AT_ENTRIES = 16_384
 // Workerd charges backing buffers in chunks. Decoded bytes must still match exactly.
 const ZLIB_OUTPUT_HEADROOM = 32 * 1024
 
@@ -31,22 +29,36 @@ function isRegistryEntry(value: unknown): value is RegistryEntry {
     && 'body' in value && !!value.body && typeof value.body === 'object' && 'tree' in value.body && Array.isArray(value.body.tree)
 }
 
-// A whole recursive tree can exceed 16 MiB. Keep only one group of entries in
-// temporary JSON at a time, and still write a single atomic KV value.
+// The header already counts the array brackets. Adjacent groups share a comma.
+function groupBytes(entries: string, offset: number) {
+  return Buffer.byteLength(entries) - 2 + (offset ? 1 : 0)
+}
+
+// Stop counting as soon as one gzip operation cannot hold the whole tree.
+function exceedsSingleValue(tree: unknown[], headerBytes: number) {
+  let bytes = headerBytes
+  for (let offset = 0; offset < tree.length; offset += ENTRIES_PER_PART) {
+    bytes += groupBytes(JSON.stringify(tree.slice(offset, offset + ENTRIES_PER_PART)), offset)
+    if (bytes > MAX_BYTES)
+      return true
+  }
+  return false
+}
+
+// Keep only one group of entries in temporary JSON at a time. Store all groups in one KV value.
 async function packRegistryTree(entry: RegistryEntry) {
   const tree = entry.body.tree
   const header = JSON.stringify({ etag: entry.etag, body: { ...entry.body, tree: [] } })
   let bytes = Buffer.byteLength(header)
   const first = `[${tree.length},${header}]`
   const firstBytes = Buffer.byteLength(first)
-  if (firstBytes > MAX_BYTES)
+  if (firstBytes > MAX_BYTES || !exceedsSingleValue(tree, bytes))
     return
   const parts = [await pack(first, firstBytes)]
   let stored = parts[0]!.data.length
   for (let offset = 0; offset < tree.length; offset += ENTRIES_PER_PART) {
     const entries = JSON.stringify(tree.slice(offset, offset + ENTRIES_PER_PART))
-    // The header already counts the brackets. Adjacent groups share a comma.
-    bytes += Buffer.byteLength(entries) - 2 + (offset ? 1 : 0)
+    bytes += groupBytes(entries, offset)
     const text = `[${offset},${entries}]`
     const size = Buffer.byteLength(text)
     if (size > MAX_BYTES || bytes > MAX_TREE_BYTES)
@@ -63,17 +75,13 @@ async function packRegistryTree(entry: RegistryEntry) {
 }
 
 async function encodeTree(entry: unknown, source: 'artifact' | 'registry') {
-  const registry = source === 'registry' && isRegistryEntry(entry) && entry.body.tree.length <= MAX_ENTRIES ? entry : undefined
-  if (registry && registry.body.tree.length >= GROUP_AT_ENTRIES) {
-    const encoded = await packRegistryTree(registry)
+  if (source === 'registry' && isRegistryEntry(entry) && entry.body.tree.length > ENTRIES_PER_PART && entry.body.tree.length <= MAX_ENTRIES) {
+    const encoded = await packRegistryTree(entry)
     if (encoded)
       return encoded
   }
   const raw = JSON.stringify(entry)
   const bytes = Buffer.byteLength(raw)
-  // Long paths can cross the byte limit with fewer entries.
-  if (registry && registry.body.tree.length < GROUP_AT_ENTRIES && bytes > MAX_BYTES && bytes <= MAX_TREE_BYTES)
-    return await packRegistryTree(registry) ?? { bytes, value: raw }
   if (bytes < MIN_BYTES || bytes > MAX_BYTES)
     return { bytes, value: raw }
 
