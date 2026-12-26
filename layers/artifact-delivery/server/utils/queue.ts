@@ -163,11 +163,10 @@ export function createKvGithubObjectCache(kv: KVNamespace): GithubObjectCache {
     },
     put: async (key, value) => {
       const cacheKey = `${GITHUB_OBJECT_CACHE_PREFIX}${key}`
-      const raw = JSON.stringify(value)
       const expirationTtl = GITHUB_OBJECT_CACHE_TTL_SECONDS
       const write = key.startsWith('tree:')
-        ? putGithubTreeCacheValue(kv, cacheKey, raw, { source: 'artifact', expirationTtl })
-        : kv.put(cacheKey, raw, { expirationTtl })
+        ? putGithubTreeCacheValue(kv, cacheKey, value, { source: 'artifact', expirationTtl })
+        : kv.put(cacheKey, JSON.stringify(value), { expirationTtl })
       await write.catch((error: unknown) => report('write-failed', error))
     },
   }
