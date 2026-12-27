@@ -18,6 +18,11 @@ export interface RepositoryPurposeSourceMissing { _tag: 'source_missing', status
 export interface RepositoryPurposeInputRejected { _tag: 'input_rejected', reason: string }
 export type RepositoryPurposeRefresh = RepositoryPurposeFinding | RepositoryPurposeSourceMissing | RepositoryPurposeInputRejected
 
+// Only the scheduled sweep waits. Admission still checks the exact commit on demand.
+const BACKGROUND_REFRESH_SECONDS = 30 * 86400
+const PUSH_REFRESH_SECONDS = 86400
+const BACKGROUND_BATCH_SIZE = 15
+
 export async function listRepositoryPurposeCandidates(
   db: D1Database,
   now: number,
@@ -45,7 +50,8 @@ export async function listRepositoryPurposeCandidates(
     SELECT r.owner,r.repo FROM repos r
     LEFT JOIN repository_purpose p ON p.owner=r.owner AND p.repo=r.repo
     WHERE r.broken_since IS NULL AND r.repo_skill_count>0
-      AND (p.owner IS NULL OR p.prompt_version!=?1 OR p.model_id!=?3 OR p.evaluated_at<?2 OR r.pushed_at>p.evaluated_at)
+      AND (p.owner IS NULL OR p.prompt_version!=?1 OR p.model_id!=?3 OR p.evaluated_at<=?2
+        OR (r.pushed_at>p.evaluated_at AND p.evaluated_at<=?5))
       AND NOT EXISTS (SELECT 1 FROM json_each(?4) AS b WHERE b.value=r.owner||'/'||r.repo)
       AND NOT EXISTS (
         SELECT 1 FROM repository_purpose_input_errors e
@@ -55,8 +61,15 @@ export async function listRepositoryPurposeCandidates(
       )
     ORDER BY r.tree_truncated_at IS NOT NULL DESC, r.repo_skill_count>100 DESC,
       EXISTS(SELECT 1 FROM skills s WHERE s.owner=r.owner AND s.repo=r.repo) DESC,
-      COALESCE(p.evaluated_at,0),r.owner,r.repo LIMIT 25
-  `).bind(REPOSITORY_PURPOSE_PROMPT_VERSION, now - REPOSITORY_PURPOSE_REFRESH_SECONDS, modelId, blocked).all<RepositoryIdentity>()
+      COALESCE(p.evaluated_at,0),r.owner,r.repo LIMIT ?6
+  `).bind(
+    REPOSITORY_PURPOSE_PROMPT_VERSION,
+    now - BACKGROUND_REFRESH_SECONDS,
+    modelId,
+    blocked,
+    now - PUSH_REFRESH_SECONDS,
+    BACKGROUND_BATCH_SIZE,
+  ).all<RepositoryIdentity>()
   return result.results
 }
 
