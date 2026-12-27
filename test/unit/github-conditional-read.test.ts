@@ -82,6 +82,24 @@ describe('getGithubJson', () => {
     expect(JSON.parse(String(stored))).not.toHaveProperty('body')
   })
 
+  it.each([
+    { ref: treeBody.sha, large: true, hours: 6 },
+    { ref: treeBody.sha, large: false, hours: 168 },
+    { ref: `release-${treeBody.sha}`, large: true, hours: 168 },
+  ])('retains a tree at $ref for $hours hours when large is $large', async ({ ref, large, hours }) => {
+    const kv = memoryKv()
+    const put = vi.spyOn(kv, 'put')
+    const path = `/repos/nuxt/nuxt/git/trees/${ref}?recursive=1` as const
+    const body = large
+      ? { ...treeBody, tree: Array.from({ length: 40_000 }, (_, i) => ({ ...treeBody.tree[0], path: `packages/skills/example-${i}/SKILL.md` })) }
+      : treeBody
+    vi.stubGlobal('fetch', async () => Response.json(body, { headers: { etag: treeEtag } }))
+
+    await getGithubJson(path, { GITHUB_TOKEN: 'registry-token', KV_CACHE: kv })
+
+    expect(put).toHaveBeenCalledWith(`gh-etag:https://api.github.com${path}`, expect.any(String), { expirationTtl: hours * 60 * 60 })
+  })
+
   it('keeps an oversized partial tree intact in one KV value and discards incomplete data before a 304', async () => {
     const kv = memoryKv()
     const put = vi.spyOn(kv, 'put')

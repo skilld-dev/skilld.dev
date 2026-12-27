@@ -97,7 +97,11 @@ export async function putGithubTreeCacheValue(
   kv: KVNamespace,
   key: string,
   entry: unknown,
-  { source, expirationTtl }: { source: 'artifact' | 'registry', expirationTtl: number },
+  { source, expirationTtl, oversizedTtl = expirationTtl }: {
+    source: 'artifact' | 'registry'
+    expirationTtl: number
+    oversizedTtl?: number
+  },
 ): Promise<void> {
   const { bytes, value } = await encodeTree(entry, source).catch(() => {
     const operation = source === 'registry' ? 'github-etag-cache-compress' : 'artifact-github-cache-compress'
@@ -105,13 +109,16 @@ export async function putGithubTreeCacheValue(
     const raw = JSON.stringify(entry)
     return { bytes: Buffer.byteLength(raw), value: raw }
   })
-  await kv.put(key, value, { expirationTtl })
+  // Use the original size even if compression fails or falls back to plain JSON.
+  const ttl = bytes > MAX_BYTES ? oversizedTtl : expirationTtl
+  await kv.put(key, value, { expirationTtl: ttl })
   if (bytes >= MIN_BYTES) {
     // Never record a key, path or tree.
     emitOperationalEvent(createWideEvent({
       'operation': 'github-tree-cache-write',
       'outcome': 'success',
       'cache.source': source,
+      'cache.ttlSeconds': ttl,
       'cache.rawBytes': bytes,
       'cache.storedBytes': Buffer.byteLength(value),
     }), 'info')
