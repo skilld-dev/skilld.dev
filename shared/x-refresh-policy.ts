@@ -45,9 +45,9 @@ export interface RefreshPolicyConfig {
 }
 
 export const DEFAULT_REFRESH_POLICY: RefreshPolicyConfig = {
-  hotWindowHours: 12,
-  hotIntervalSeconds: 10 * 60,
-  freezeAfterHours: 12,
+  hotWindowHours: 4,
+  hotIntervalSeconds: 2 * 3600,
+  freezeAfterHours: 4,
 }
 
 export type RefreshTier = 'hot' | 'warm' | 'frozen'

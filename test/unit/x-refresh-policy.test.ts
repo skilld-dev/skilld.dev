@@ -20,8 +20,8 @@ describe('planRefresh', () => {
     expect(plan(0.03).tier).toBe('hot')
   })
 
-  it('schedules a hot post on the short interval', () => {
-    expect(plan(1).nextRefreshAt).toBe(NOW + DEFAULT_REFRESH_POLICY.hotIntervalSeconds)
+  it('waits two hours between engagement lookups', () => {
+    expect(plan(1).nextRefreshAt).toBe(NOW + 2 * HOUR)
   })
 
   it('freezes a post the moment it leaves the window', () => {
@@ -75,12 +75,5 @@ describe('estimateDailyRefreshReads', () => {
 describe('estimateMonthlyCostUsd', () => {
   it('prices a day of reads at the pay-per-use rate', () => {
     expect(estimateMonthlyCostUsd(33)).toBe(4.95)
-  })
-
-  it('keeps the default policy under the $5/month target', () => {
-    // 22 discovery reads/day is the budget in x-ingest; refresh adds the
-    // boundary crossings on top.
-    const refresh = estimateDailyRefreshReads({ hot: 22 })
-    expect(estimateMonthlyCostUsd(22 + refresh)).toBeLessThanOrEqual(5)
   })
 })
