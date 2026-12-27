@@ -10,10 +10,6 @@ interface RepoSyncPriorityOptions {
   generalReserve: number
 }
 
-interface HistoricalDiscoveryStageOptions extends RepoSyncPriorityOptions {
-  maxHistorical: number
-}
-
 /**
  * Subscribed repos get the short freshness window supplied by the caller.
  * Grouping collapses multiple subscribers watching the same repo. Repos with
@@ -142,30 +138,6 @@ export const DISCOVERY_SYNC_CANDIDATES_SQL = `
   ORDER BY ls ASC, owner ASC, repo ASC
   LIMIT ?3`
 
-/**
- * Migration 0070 deliberately did not enqueue thousands of historical rows in
- * one deployment transaction. Stage that inventory in bounded hourly slices
- * so every unbroken skill-less repo eventually receives an explicit outcome.
- */
-export const STAGE_HISTORICAL_DISCOVERY_CANDIDATES_SQL = `
-  INSERT INTO discovery_candidates (
-    owner, repo, source, first_discovered_at, last_discovered_at,
-    outcome, retry_state, owner_verified
-  )
-  SELECT r.owner, r.repo, 'historical_inventory', ?1, ?1, 'pending', 'ready', 0
-  FROM repos r
-  WHERE r.broken_since IS NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM skills s
-      WHERE s.owner = r.owner AND s.repo = r.repo
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM discovery_candidates dc
-      WHERE dc.owner = r.owner AND dc.repo = r.repo
-    )
-  ORDER BY COALESCE(r.repo_meta_synced_at, 0) ASC, r.owner ASC, r.repo ASC
-  LIMIT ?2`
-
 export function prioritizeRepoSyncCandidates(
   subscribed: RepoSyncCandidate[],
   general: RepoSyncCandidate[],
@@ -232,23 +204,6 @@ export function appendRepoReverificationCandidates(
     })
   }
   return [...ordered, ...appended]
-}
-
-export function historicalDiscoveryStageCapacity(
-  subscribed: RepoSyncCandidate[],
-  general: RepoSyncCandidate[],
-  discovery: RepoSyncCandidate[],
-  options: HistoricalDiscoveryStageOptions,
-): number {
-  const categories = candidateCategories(subscribed, general, discovery)
-  const subscriberSlots = Math.min(categories.subscribed.length, options.limit)
-  const remaining = Math.max(0, options.limit - subscriberSlots)
-  const generalTarget = Math.min(options.generalReserve, categories.general.length, remaining)
-  const discoveryCapacity = Math.max(0, remaining - generalTarget)
-  return Math.min(
-    options.maxHistorical,
-    Math.max(0, discoveryCapacity - categories.discovery.length),
-  )
 }
 
 function candidateCategories(

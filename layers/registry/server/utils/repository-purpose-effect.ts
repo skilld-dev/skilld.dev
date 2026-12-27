@@ -50,6 +50,7 @@ export async function listRepositoryPurposeCandidates(
     SELECT r.owner,r.repo FROM repos r
     LEFT JOIN repository_purpose p ON p.owner=r.owner AND p.repo=r.repo
     WHERE r.broken_since IS NULL AND r.repo_skill_count>0
+      AND (r.tree_truncated_at IS NOT NULL OR r.repo_skill_count>100)
       AND (p.owner IS NULL OR p.prompt_version!=?1 OR p.model_id!=?3 OR p.evaluated_at<=?2
         OR (r.pushed_at>p.evaluated_at AND p.evaluated_at<=?5))
       AND NOT EXISTS (SELECT 1 FROM json_each(?4) AS b WHERE b.value=r.owner||'/'||r.repo)
