@@ -6,8 +6,10 @@ import { resolveSkillAuditOverview } from '~~/app/utils/skill-audit-overview'
 // below the people and the signing sentence, because these reports come from
 // outside skilld and never stand in for reading the file.
 
-const { audits = [] } = defineProps<{
+const { audits = [], unavailable = false, loading = false } = defineProps<{
   audits?: SkillAudit[]
+  unavailable?: boolean
+  loading?: boolean
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -36,7 +38,7 @@ function relativeDay(iso: string) {
   return `${Math.floor(days / 365)}y`
 }
 
-const auditOverview = computed(() => resolveSkillAuditOverview(audits))
+const auditOverview = computed(() => (unavailable || loading) ? null : resolveSkillAuditOverview(audits))
 
 const AUDIT_TONE_CLASS = {
   success: 'text-success',
@@ -59,8 +61,22 @@ const AUDIT_TONE_CLASS = {
     </h2>
 
     <div class="rounded-lg border border-default min-h-[3.5rem]">
+      <div
+        v-if="unavailable"
+        class="px-4 py-3 font-mono text-xs text-muted"
+      >
+        Third-party checks are unavailable.
+      </div>
+
+      <div
+        v-else-if="loading"
+        class="px-4 py-3 font-mono text-xs text-muted"
+      >
+        Loading third-party checks.
+      </div>
+
       <details
-        v-if="auditOverview"
+        v-else-if="auditOverview"
         class="group"
         :open="open"
         @toggle="open = ($event.target as HTMLDetailsElement).open"
@@ -124,7 +140,7 @@ const AUDIT_TONE_CLASS = {
       </details>
 
       <div
-        v-if="audits.length === 0"
+        v-else
         class="px-4 py-3 font-mono text-xs text-muted"
       >
         No third-party reports yet.
