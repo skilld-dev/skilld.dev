@@ -433,7 +433,7 @@ const starTrend = computed(() => {
     return null
   return history
 })
-const { data: liveSkill } = liveSkillFetch
+const { data: liveSkill, error: liveSkillError, status: liveSkillStatus } = liveSkillFetch
 
 const missingSkillQuery = computed(() => name.value
   .replace(/[-_:]+/g, ' ')
@@ -624,7 +624,9 @@ const contextChecks = computed(() => data.value?.sourceView.checks ?? {
   claudeListing: { _tag: 'unavailable' as const },
 })
 
-const audits = computed<SkillAudit[]>(() => liveSkill.value?.audits ?? [])
+const auditsUnavailable = computed(() => Boolean(liveSkillError.value))
+const auditsLoading = computed(() => hasLiveSkill.value && !auditsUnavailable.value && (liveSkillStatus.value === 'idle' || liveSkillStatus.value === 'pending'))
+const audits = computed<SkillAudit[]>(() => (auditsUnavailable.value || auditsLoading.value) ? [] : (liveSkill.value?.audits ?? []))
 const auditOverview = computed(() => resolveSkillAuditOverview(audits.value))
 
 // The base tones are for dark surfaces. Light mode needs a darker shade to
@@ -2449,6 +2451,8 @@ useHead(computed(() => ({
             <SkillThirdPartyChecks
               v-model:open="checksOpen"
               :audits="audits"
+              :unavailable="auditsUnavailable"
+              :loading="auditsLoading"
             />
             <SkillReceiptsPanel
               v-if="data.provenance"

@@ -15,8 +15,11 @@ interface CapturedCacheOptions {
 let clockSec = 0
 let upstreamFetches = 0
 let cacheWrites = 0
+let requestedId = 'acme/skills/deploy'
+let lastFetchUrl: string | undefined
 let lastFetchOptions: Record<string, unknown> | undefined
 let nextFetchError: Error | null = null
+let nextFetchResponse: unknown = { id: 'acme/skills/deploy', audits: [] }
 
 /**
  * Serving model of nitropack 2.13.4's cached handler
@@ -45,19 +48,20 @@ function cacheModel(handler: (event: H3Event) => Promise<unknown>, options: Capt
 }
 
 vi.stubGlobal('defineCachedEventHandler', cacheModel)
-vi.stubGlobal('getRouterParam', (_event: unknown, key: string) => (key === 'id' ? 'acme/skills/deploy' : undefined))
+vi.stubGlobal('getRouterParam', (_event: unknown, key: string) => (key === 'id' ? requestedId : undefined))
 vi.stubGlobal('createError', (input: Record<string, unknown>) => Object.assign(new Error(String(input.message)), input))
 vi.stubGlobal('emitOperationalEvent', () => {})
 vi.stubGlobal('createWideEvent', (fields: unknown) => fields)
-vi.stubGlobal('$fetch', async (_url: string, options?: Record<string, unknown>) => {
+vi.stubGlobal('$fetch', async (url: string, options?: Record<string, unknown>) => {
   upstreamFetches++
+  lastFetchUrl = url
   lastFetchOptions = options
   if (nextFetchError) {
     const err = nextFetchError
     nextFetchError = null
     throw err
   }
-  return { id: 'acme/skills/deploy', audits: [] }
+  return nextFetchResponse
 })
 
 let handler: (event: H3Event) => Promise<unknown>
@@ -67,8 +71,11 @@ beforeEach(async () => {
   clockSec = 1_800_000_000
   upstreamFetches = 0
   cacheWrites = 0
+  requestedId = 'acme/skills/deploy'
+  lastFetchUrl = undefined
   lastFetchOptions = undefined
   nextFetchError = null
+  nextFetchResponse = { id: 'acme/skills/deploy', audits: [] }
   handler = (await import('../../layers/registry/server/api/skill-live/[...id].get')).default as (event: H3Event) => Promise<unknown>
 })
 
@@ -126,6 +133,65 @@ describe('skill live audit cache', () => {
 
     expect(error).toMatchObject({ statusCode: 503 })
     expect(isDependencyOutageError(error)).toBe(true)
+    expect(cacheWrites).toBe(0)
+  })
+
+  it('rejects an upstream response whose id belongs to another Skill without caching it', async () => {
+    nextFetchResponse = {
+      id: 'other-org/skills/deploy',
+      audits: [{ provider: 'Socket', slug: 'socket', status: 'pass', summary: 'No alerts' }],
+    }
+
+    const error = await handler(event()).catch((caught: unknown) => caught)
+
+    expect(error).toMatchObject({ statusCode: 503 })
+    expect(isDependencyOutageError(error)).toBe(true)
+    expect(cacheWrites).toBe(0)
+  })
+
+  it.each([
+    ['missing id', { audits: [] }],
+    ['missing audits array', { id: 'acme/skills/deploy' }],
+    ['non-object body', '<html>502 Bad Gateway</html>'],
+    ['malformed audit entry', { id: 'acme/skills/deploy', audits: [{ provider: 'Socket' }] }],
+  ])('rejects a malformed upstream payload (%s) without caching it', async (_label, response) => {
+    nextFetchResponse = response
+
+    const error = await handler(event()).catch((caught: unknown) => caught)
+
+    expect(error).toMatchObject({ statusCode: 503 })
+    expect(isDependencyOutageError(error)).toBe(true)
+    expect(cacheWrites).toBe(0)
+  })
+
+  it('accepts a canonical case-insensitive upstream id match and caches its audits', async () => {
+    requestedId = 'Acme/Skills/Deploy'
+    nextFetchResponse = {
+      id: 'acme/skills/deploy',
+      source: 'acme/skills',
+      slug: 'deploy',
+      audits: [{ provider: 'Socket', slug: 'socket', status: 'warn', summary: 'Network call flagged' }],
+    }
+
+    const result = await handler(event()) as { id: string, audits: Array<{ status: string }>, source: string }
+
+    expect(lastFetchUrl).toBe('https://skills.sh/api/v1/skills/audit/Acme/Skills/Deploy')
+    expect(result.id).toBe('Acme/Skills/Deploy')
+    expect(result.audits).toEqual([{ provider: 'Socket', slug: 'socket', status: 'warn', summary: 'Network call flagged' }])
+    expect(cacheWrites).toBe(1)
+  })
+
+  it.each([
+    'acme/../deploy',
+    'acme/skills/..',
+    'acme/./deploy',
+  ])('rejects path-traversal segment %s before calling upstream', async (badId) => {
+    requestedId = badId
+
+    const error = await handler(event()).catch((caught: unknown) => caught)
+
+    expect(error).toMatchObject({ statusCode: 400 })
+    expect(upstreamFetches).toBe(0)
     expect(cacheWrites).toBe(0)
   })
 })
