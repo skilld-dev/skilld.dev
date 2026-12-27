@@ -14,16 +14,13 @@ import {
   appendRepoReverificationCandidates,
   DISCOVERY_SYNC_CANDIDATES_SQL,
   GENERAL_SYNC_CANDIDATES_SQL,
-  historicalDiscoveryStageCapacity,
   prioritizeRepoSyncCandidates,
   REVERIFY_BROKEN_SYNC_CANDIDATES_SQL,
-  STAGE_HISTORICAL_DISCOVERY_CANDIDATES_SQL,
   SUBSCRIBED_SYNC_CANDIDATES_SQL,
 } from '../utils/sync-candidates'
 import { prefetchUnchangedRepos } from '../utils/sync-prefetch'
 
 const MAX_REPOS_PER_RUN = 250
-const MAX_HISTORICAL_CANDIDATES_PER_RUN = 250
 const MAX_REVERIFIED_REPOS_PER_RUN = 10
 const GENERAL_REPOS_RESERVE = 50
 const CRON = '0 * * * *'
@@ -65,30 +62,7 @@ export default defineScheduledTask({
       ])
       const subscriberCandidates = subRows.results ?? []
       const generalCandidates = stalenessRows.results ?? []
-      let discoveryCandidates = discoveryRows.results ?? []
-      const stageLimit = historicalDiscoveryStageCapacity(
-        subscriberCandidates,
-        generalCandidates,
-        discoveryCandidates,
-        {
-          limit: MAX_REPOS_PER_RUN,
-          generalReserve: GENERAL_REPOS_RESERVE,
-          maxHistorical: MAX_HISTORICAL_CANDIDATES_PER_RUN,
-        },
-      )
-      let stagedHistorical = 0
-      if (stageLimit > 0) {
-        const staged = await db.prepare(STAGE_HISTORICAL_DISCOVERY_CANDIDATES_SQL)
-          .bind(now, stageLimit)
-          .run()
-        stagedHistorical = Number(staged.meta.changes ?? 0)
-        if (stagedHistorical > 0) {
-          const refreshedDiscovery = await db.prepare(DISCOVERY_SYNC_CANDIDATES_SQL)
-            .bind(now, now - CLAIM_STALE_SECONDS, MAX_REPOS_PER_RUN)
-            .all<{ owner: string, repo: string, ls: number | null, owner_verified: number }>()
-          discoveryCandidates = refreshedDiscovery.results ?? []
-        }
-      }
+      const discoveryCandidates = discoveryRows.results ?? []
       const discoveryKeys = new Set(
         discoveryCandidates.map(row => `${row.owner}/${row.repo}`),
       )
@@ -142,7 +116,7 @@ export default defineScheduledTask({
           status: 'ok',
           durationMs: Date.now() - startedAt,
         })
-        return { result: { queued: 0, deferred, stagedHistorical, reverified, prefetched } }
+        return { result: { queued: 0, deferred, reverified, prefetched } }
       }
 
       const batch = await createRegistryJobBatch(
@@ -168,7 +142,6 @@ export default defineScheduledTask({
           batchId: batch.batchId,
           queued: batch.jobIds.length,
           deferred,
-          stagedHistorical,
           reverified,
           prefetched,
           dispatchFailed: dispatchFailed.length,

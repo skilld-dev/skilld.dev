@@ -51,13 +51,15 @@ Repository purpose does not replace that screen or the `repo_kind` field.
 
 ## Refresh
 
-The hourly task dispatches up to 25 durable classification jobs.
-It prioritizes truncated trees, large Skill inventories, and repositories with stored Skills.
-It includes metadata-only repositories with detected Skills, including held large inventories.
+The hourly task queues up to 15 classification jobs for Repositories with detected Skills.
+It checks truncated trees first, then Repositories with more than 100 Skills.
+Smaller Repositories with complete trees keep their on-demand admission checks.
 The task avoids active jobs and waits one day after a failed job.
 
-A changed source commit or prompt version invalidates the cached model answer.
-Findings expire after seven days, so an unchanged source still receives periodic model checks.
+Background checks revisit unchanged findings after 30 days.
+After a push, a finding becomes eligible when it is one day old.
+A different prompt or model can trigger an earlier check.
+On-demand admission checks the source commit and keeps its seven-day cache.
 The source reader uses one recursive tree request. It never expands a truncated tree.
 It streams bounded prefixes from the README and two representative Skills at the same source commit.
 Provider or source failures retry through the durable queue. Missing purpose evidence records `uncertain`.

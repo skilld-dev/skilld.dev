@@ -81,6 +81,7 @@ const MAX_PAGES_PER_RUN = 5
 
 /**
  * Returned post reads discovery may consume per UTC day.
+ * Twenty posts and twenty author profiles cost about $0.30 before refreshes.
  *
  * This is a request ceiling, not a prepaid allowance or billed usage.
  * X normally deduplicates resource charges within each UTC day. Returned
@@ -88,7 +89,7 @@ const MAX_PAGES_PER_RUN = 5
  * Bounded runs retain their continuation so the ceiling pays for the unread
  * tail before discovery polls for newer posts.
  */
-export const DAILY_DISCOVERY_READ_BUDGET = 50
+export const DAILY_DISCOVERY_READ_BUDGET = 20
 
 /** X rejects a search with max_results below this, so a smaller remainder ends the run. */
 const MIN_SEARCH_PAGE_SIZE = 10
