@@ -16,7 +16,7 @@ const {
   runCopied,
   installCopied,
   copyError,
-  layout = 'tabs',
+  layout = 'compact',
   zipName,
   zipState = { _tag: 'idle' },
   runFlag = null,
@@ -29,8 +29,8 @@ const {
   runCopied: boolean
   installCopied: boolean
   copyError: string
-  /** `tabs` fits a narrow column. `stacked` shows run, then install as the opt-in. */
-  layout?: 'tabs' | 'stacked'
+  /** The desktop rail also offers ZIP downloads for web agents. */
+  layout?: 'compact' | 'stacked'
   /** File name of the Skill ZIP for web agents. Unset hides the download. */
   zipName?: string
   zipState?: ZipState
@@ -75,15 +75,11 @@ const modes = [
   { label: 'Install', value: 'install' },
 ] satisfies { label: string, value: CommandMode }[]
 
-const commandCopied = computed(() => mode.value === 'run' ? runCopied : installCopied)
-const copyLabel = computed(() => commandCopied.value
-  ? 'Copied'
-  : mode.value === 'run' ? 'Copy Agent prompt' : 'Copy install command')
 const copyErrorId = useId()
 const installPanelId = useId()
 const forkNoteId = useId()
 
-// Stacked shows both commands, so the copy error follows the last click.
+// Both commands can be visible. Associate a copy error with the last click.
 function copyFrom(next: CommandMode) {
   mode.value = next
   emit('copy', next)
@@ -104,9 +100,8 @@ function copyFrom(next: CommandMode) {
     <SkillPnpmPackage v-if="npmSelected && published" :published="published" />
     <template v-else>
       <div
-        v-if="layout === 'stacked'"
         data-testid="skill-command-panel"
-        class="space-y-8"
+        :class="layout === 'compact' ? 'space-y-4' : 'space-y-8'"
       >
         <div v-if="!published || mode === 'run'" class="space-y-2">
           <div class="space-y-1">
@@ -145,6 +140,7 @@ function copyFrom(next: CommandMode) {
             Install as a Skill
           </h2>
           <div
+            v-if="layout === 'stacked'"
             role="group"
             aria-label="Where you use it"
             class="flex gap-3 border-b border-default"
@@ -180,6 +176,7 @@ function copyFrom(next: CommandMode) {
                   class="block min-w-0 flex-1 py-1"
                 />
                 <UButton
+                  :label="installCopied ? 'Copied' : 'Copy'"
                   :icon="installCopied ? 'i-lucide-check' : 'i-lucide-copy'"
                   color="neutral"
                   variant="ghost"
@@ -226,7 +223,7 @@ function copyFrom(next: CommandMode) {
           <li>
             <NuxtLink
               :to="`${runUrl}.md?action=fork`"
-              class="inline-flex min-h-9 items-center gap-2 text-default underline-offset-2 hover:underline"
+              class="inline-flex min-h-11 items-center gap-2 text-default underline-offset-2 hover:underline"
               :aria-describedby="forkNoteId"
             >
               <UIcon
@@ -243,7 +240,7 @@ function copyFrom(next: CommandMode) {
               Edit a local copy. It keeps the author and licence.
             </p>
           </li>
-          <li>
+          <li v-if="layout === 'stacked'">
             <NuxtLink
               :to="registrySetup[installTarget].to"
               class="inline-flex min-h-9 items-center gap-2 text-default underline-offset-2 hover:underline"
@@ -257,98 +254,6 @@ function copyFrom(next: CommandMode) {
             </NuxtLink>
           </li>
         </ul>
-
-        <p
-          v-if="copyError"
-          :id="copyErrorId"
-          aria-live="polite"
-          class="text-sm leading-relaxed text-error"
-        >
-          {{ copyError }}
-        </p>
-      </div>
-      <div
-        v-if="layout === 'tabs'"
-        data-testid="skill-command-panel"
-        class="space-y-2"
-      >
-        <div
-          v-if="!published"
-          role="group"
-          aria-label="Command type"
-          class="flex gap-4 border-b border-default"
-        >
-          <button
-            v-for="item in modes"
-            :key="item.value"
-            type="button"
-            class="-mb-px min-h-11 min-w-11 border-b font-mono text-xs transition-colors"
-            :class="mode === item.value
-              ? 'border-primary text-default'
-              : 'border-transparent text-muted hover:text-default'"
-            :aria-pressed="mode === item.value"
-            @click="mode = item.value"
-          >
-            {{ item.label }}
-          </button>
-        </div>
-
-        <div class="flex items-center gap-2 rounded-lg border border-default bg-muted py-1 pr-1 pl-3 text-sm">
-          <SkillRunPrompt
-            v-if="mode === 'run'"
-            :url="runUrl"
-            class="block min-w-0 flex-1 py-1"
-          />
-          <InstallCommand
-            v-else
-            :command="installCommand"
-            wrap
-            class="block min-w-0 flex-1 py-1"
-          />
-          <UButton
-            :icon="commandCopied ? 'i-lucide-check' : 'i-lucide-copy'"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            class="min-h-11 min-w-11 shrink-0"
-            :aria-label="copyLabel"
-            :aria-describedby="copyError ? copyErrorId : undefined"
-            @click="emit('copy', mode)"
-          />
-        </div>
-
-        <p
-          v-if="mode === 'run'"
-          class="text-xs leading-relaxed text-muted"
-        >
-          Run skips installation. Your Agent may still change files.
-        </p>
-        <SkillRunFlag
-          v-if="mode === 'run' && runFlag"
-          :flag="runFlag"
-          :source-url="sourceUrl"
-        />
-
-        <div class="text-xs">
-          <NuxtLink
-            :to="`${runUrl}.md?action=fork`"
-            class="inline-flex min-h-11 items-center gap-2 font-mono text-default underline-offset-2 hover:underline"
-            :aria-describedby="forkNoteId"
-          >
-            <UIcon
-              name="i-lucide-git-fork"
-              class="size-3.5"
-              aria-hidden="true"
-            />
-            Fork this Skill
-          </NuxtLink>
-          <p
-            :id="forkNoteId"
-            class="pl-5.5 leading-relaxed text-muted"
-          >
-            Edit a local copy. It keeps the author and licence.
-          </p>
-        </div>
 
         <p
           v-if="copyError"

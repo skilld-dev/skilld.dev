@@ -191,33 +191,27 @@ describe('skillDetail HowTo structured data', () => {
 })
 
 describe('skillDetail command choice', () => {
-  it('tabs run and install on small screens, and stacks run above install in the rail', async () => {
+  it('shows the install command below Run on small screens and in the rail', async () => {
     const wrapper = await mountSuspended(
       await import('../../layers/registry/app/components/SkillDetail.vue').then(module => module.default),
       { props: { owner: 'antfu', repo: 'skills', name: 'vite' } },
     )
 
-    const [tabs, stacked] = await vi.waitFor(() => {
+    const [compact, stacked] = await vi.waitFor(() => {
       const matches = wrapper.findAll('[data-testid="skill-command-panel"]')
       expect(matches).toHaveLength(2)
       return matches
     })
 
-    expect(tabs!.findAll('.install-command')).toHaveLength(1)
-    expect(tabs!.get('.install-command').text()).toBe('Use this Skill: https://skilld.dev/gh/antfu/skills/vite')
-    const installTab = tabs!.findAll('button[aria-pressed]').find(button => button.text() === 'Install')
-    expect(installTab, 'Install mode is missing').toBeTruthy()
-    await installTab!.trigger('click')
-    await vi.waitFor(() => {
-      expect(tabs!.get('.install-command').text()).toBe('npx skilld install antfu/skills/vite')
-    })
-
-    expect(stacked!.findAll('.install-command').map(command => command.text())).toEqual([
-      'Use this Skill: https://skilld.dev/gh/antfu/skills/vite',
-      'npx skilld install antfu/skills/vite',
-    ])
-    expect(stacked!.get('button[aria-label="Copy Agent prompt"]')).toBeTruthy()
-    expect(stacked!.get('button[aria-label="Copy install command"]')).toBeTruthy()
+    for (const panel of [compact!, stacked!]) {
+      expect(panel.findAll('.install-command').map(command => command.text())).toEqual([
+        'Use this Skill: https://skilld.dev/gh/antfu/skills/vite',
+        'npx skilld install antfu/skills/vite',
+      ])
+      expect(panel.get('button[aria-label="Copy Agent prompt"]')).toBeTruthy()
+      expect(panel.get('button[aria-label="Copy install command"]').text()).toContain('Copy')
+    }
+    expect(compact!.find('[aria-label="Where you use it"]').exists()).toBe(false)
 
     wrapper.unmount()
   })
@@ -292,6 +286,14 @@ describe('skillDetail run copy telemetry', () => {
         surface: 'skill-page-hero',
         mode: 'run',
       }))
+    })
+
+    const installButton = wrapper.get('button[aria-label="Copy install command"]')
+    await installButton.trigger('click')
+    await flushPromises()
+    expect(copied).toContain('npx skilld install antfu/skills/vite')
+    await vi.waitFor(() => {
+      expect(installEvents).toContainEqual(expect.objectContaining({ surface: 'skill-page-install', mode: 'install' }))
     })
 
     wrapper.unmount()
