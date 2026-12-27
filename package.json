@@ -85,6 +85,7 @@
     "diff": "catalog:",
     "drizzle-orm": "catalog:",
     "fflate": "catalog:",
+    "github-slugger": "catalog:",
     "h3": "catalog:",
     "import-in-the-middle": "catalog:",
     "lru-cache": "catalog:",

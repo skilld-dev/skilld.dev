@@ -1,4 +1,5 @@
 import type { Renderer, Tokens, TokensList } from 'marked'
+import GithubSlugger from 'github-slugger'
 import { Marked } from 'marked'
 import { escapeHtml } from '#shared/highlight'
 import { createMarkdownRenderer } from '#shared/markdown-renderer'
@@ -110,6 +111,7 @@ function createSkillMd(
   proxied: ReadonlyMap<string, string>,
 ): { marked: Marked, dependencies: Set<string> } {
   const dependencies = new Set<string>()
+  const headings = new GithubSlugger()
   const tokenizeSkillReferences = createSkillReferenceTokenizer(ctx?.skillNames ?? [], ctx?.name ?? '')
   let linkDepth = 0
   const renderDependency = (name: string): string => {
@@ -127,7 +129,10 @@ function createSkillMd(
       return escapeHtml(text)
     },
     link({ href, title, tokens }: { href: string, title?: string | null, tokens: unknown[] }) {
-      const safe = sanitizeUrl(rewriteHref(href, 'link', ctx))
+      // Scope Markdown jumps to the preview. The page already owns IDs such as #run.
+      const safe = href.startsWith('#') && href.length > 1
+        ? `#skill-doc-${href.slice(1)}`
+        : sanitizeUrl(rewriteHref(href, 'link', ctx))
       linkDepth++
       const text = (this as { parser: { parseInline: (t: unknown[]) => string } }).parser.parseInline(tokens)
       linkDepth--
@@ -181,7 +186,8 @@ function createSkillMd(
     heading(this: Renderer, token: Tokens.Heading) {
       const content = this.parser.parseInline(token.tokens)
       const level = Math.min(token.depth + 1, 6)
-      return `<h${level}>${content}</h${level}>\n`
+      const slug = headings.slug(this.parser.parseInline(token.tokens, this.parser.textRenderer))
+      return `<h${level} id="skill-doc-${escapeHtml(slug)}">${content}</h${level}>\n`
     },
   })
   return { marked, dependencies }
@@ -248,6 +254,9 @@ export function canReuseStoredSkillHtml(input: StoredSkillHtmlReuseInput): boole
   if (input.sourceResolved === 0)
     return false
   if (input.html.includes('<pre') && !input.html.includes('<pre tabindex="0"'))
+    return false
+  // Rebuild older previews only when a local jump needs a heading target.
+  if (input.raw && input.html.includes('href="#') && /<h[2-6]>/.test(input.html))
     return false
   if (!input.raw)
     return true
