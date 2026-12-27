@@ -92,6 +92,11 @@ export function isClosedBroadcastChannelError(error: unknown): boolean {
 }
 
 const CLIENT_NOISE_MESSAGE = /ResizeObserver loop|AsyncData request cancelled by |signal is aborted without reason|\/builds\/meta\/[\w-]+\.json": 404 /
+const NETWORK_FETCH_FAILURE = /^(?:TypeError:\s*)?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource)\b/i
+const BUILD_META_PATH = /\/builds\/meta\/[\w-]+\.json\b/
+const OUTDATED_BUILD_FRAME = /check-outdated-build\.client|\/composables\/manifest\./
+const DEFAULT_HTTP_ERROR_MESSAGE = /^HTTPError \d{3}$/
+const SAFE_KEY_NAME = /^[a-z_$][\w$-]{0,31}$/i
 
 /**
  * Browser reports that name no site defect.
@@ -117,14 +122,56 @@ function isClientDroppedSignature(error: unknown): boolean {
 }
 
 /**
- * The kind of value a messageless error was thrown with, never its content.
+ * Nuxt's `check-outdated-build.client` plugin only catches 404/403 when reading
+ * the current build manifest, so offline or backgrounded tabs rethrow network
+ * fetch errors as unhandled rejections (SKILLD-6D).
+ */
+function isOutdatedBuildNetworkError<T extends Event>(event: T, originalException: unknown): boolean {
+  const messages = [
+    sentryExceptionMessage(originalException),
+    ...(event.exception?.values ?? []).map(sentryExceptionMessage),
+  ]
+  if (!messages.some(message => typeof message === 'string' && NETWORK_FETCH_FAILURE.test(message)))
+    return false
+  const frames = (event.exception?.values ?? []).flatMap(value => value.stacktrace?.frames ?? [])
+  if (frames.some(frame =>
+    (typeof frame.filename === 'string' && OUTDATED_BUILD_FRAME.test(frame.filename))
+    || frame.function === 'getLatestManifest'
+    || frame.function === 'fetchManifest',
+  )) {
+    return true
+  }
+  const breadcrumbs = event.breadcrumbs ?? []
+  for (let i = breadcrumbs.length - 1; i >= 0; i--) {
+    const breadcrumb = breadcrumbs[i]!
+    if (breadcrumb.category !== 'fetch' && breadcrumb.category !== 'xhr')
+      continue
+    const url = breadcrumb.data?.url
+    return typeof url === 'string' && BUILD_META_PATH.test(url) && breadcrumb.data?.status_code === undefined
+  }
+  return false
+}
+
+function describePlainObjectCause(cause: object): string {
+  const keys = Object.keys(cause)
+    .filter(key => SAFE_KEY_NAME.test(key))
+    .sort()
+    .slice(0, 8)
+  return keys.length > 0 ? `Object:${keys.join(',')}` : 'Object'
+}
+
+/**
+ * The kind of value a messageless or default-message error was thrown with,
+ * never its content.
  *
- * Nuxt wraps a thrown non-Error, such as a load `Event`, in an H3 error with
- * an empty message, so the report reads "No error message" and loses the one
- * fact that explains it (SKILLD-54).
+ * Nuxt wraps a thrown non-Error, such as a load `Event` or plain object, in an
+ * H3 error with an empty message (h3 v1, SKILLD-54) or `HTTPError 500` (h3 v2,
+ * SKILLD-6F), losing the one fact that explains it.
  */
 function describeThrownCause(error: unknown): string | undefined {
-  if (!(error instanceof Error) || error.message !== '' || error.cause === undefined)
+  if (!(error instanceof Error) || error.cause === undefined)
+    return undefined
+  if (error.message !== '' && !DEFAULT_HTTP_ERROR_MESSAGE.test(error.message))
     return undefined
   const cause = error.cause
   if (typeof globalThis.Event === 'function' && cause instanceof globalThis.Event) {
@@ -135,7 +182,8 @@ function describeThrownCause(error: unknown): string | undefined {
     return cause.name
   if (typeof cause !== 'object' || cause === null)
     return typeof cause
-  return Object.prototype.toString.call(cause).slice(8, -1)
+  const tag = Object.prototype.toString.call(cause).slice(8, -1)
+  return tag === 'Object' ? describePlainObjectCause(cause) : tag
 }
 
 /**
@@ -144,8 +192,13 @@ function describeThrownCause(error: unknown): string | undefined {
  */
 export function filterClientReport<T extends Event>(event: T, hint: EventHint): T | null {
   const values = event.exception?.values ?? []
-  if (isClientDroppedSignature(hint.originalException) || values.some(isClientDroppedSignature))
+  if (
+    isClientDroppedSignature(hint.originalException)
+    || values.some(isClientDroppedSignature)
+    || isOutdatedBuildNetworkError(event, hint.originalException)
+  ) {
     return null
+  }
   const thrownCause = describeThrownCause(hint.originalException)
   if (thrownCause)
     event.tags = { ...event.tags, 'thrown.cause': thrownCause }

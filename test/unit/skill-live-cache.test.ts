@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { isDependencyOutageError } from '#shared/server/dependency-outage'
 
 interface CacheEntry {
   value?: unknown
@@ -14,6 +15,8 @@ interface CapturedCacheOptions {
 let clockSec = 0
 let upstreamFetches = 0
 let cacheWrites = 0
+let lastFetchOptions: Record<string, unknown> | undefined
+let nextFetchError: Error | null = null
 
 /**
  * Serving model of nitropack 2.13.4's cached handler
@@ -46,8 +49,14 @@ vi.stubGlobal('getRouterParam', (_event: unknown, key: string) => (key === 'id' 
 vi.stubGlobal('createError', (input: Record<string, unknown>) => Object.assign(new Error(String(input.message)), input))
 vi.stubGlobal('emitOperationalEvent', () => {})
 vi.stubGlobal('createWideEvent', (fields: unknown) => fields)
-vi.stubGlobal('$fetch', async () => {
+vi.stubGlobal('$fetch', async (_url: string, options?: Record<string, unknown>) => {
   upstreamFetches++
+  lastFetchOptions = options
+  if (nextFetchError) {
+    const err = nextFetchError
+    nextFetchError = null
+    throw err
+  }
   return { id: 'acme/skills/deploy', audits: [] }
 })
 
@@ -58,6 +67,8 @@ beforeEach(async () => {
   clockSec = 1_800_000_000
   upstreamFetches = 0
   cacheWrites = 0
+  lastFetchOptions = undefined
+  nextFetchError = null
   handler = (await import('../../layers/registry/server/api/skill-live/[...id].get')).default as (event: H3Event) => Promise<unknown>
 })
 
@@ -86,6 +97,36 @@ describe('skill live audit cache', () => {
 
     expect(upstreamFetches).toBe(2)
     expect(cacheWrites).toBe(2)
+  })
+
+  it('bounds the upstream audit fetch timeout well inside the 30 s cache resolver limit', async () => {
+    await handler(event())
+
+    const timeout = lastFetchOptions?.timeout
+    expect(typeof timeout).toBe('number')
+    expect(timeout as number).toBeGreaterThan(0)
+    expect(timeout as number).toBeLessThanOrEqual(10_000)
+  })
+
+  it('caches an empty audit list when skills.sh answers 404', async () => {
+    nextFetchError = Object.assign(new Error('Not Found'), { statusCode: 404 })
+
+    const result = await handler(event()) as { id: string, audits: unknown[], source: string }
+
+    expect(result.id).toBe('acme/skills/deploy')
+    expect(result.audits).toEqual([])
+    expect(result.source).toBe('skills.sh')
+    expect(cacheWrites).toBe(1)
+  })
+
+  it('raises an uncached dependency outage when the upstream fetch times out', async () => {
+    nextFetchError = Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })
+
+    const error = await handler(event()).catch((caught: unknown) => caught)
+
+    expect(error).toMatchObject({ statusCode: 503 })
+    expect(isDependencyOutageError(error)).toBe(true)
+    expect(cacheWrites).toBe(0)
   })
 })
 

@@ -80,6 +80,38 @@ describe('createPlatformD1', () => {
     expect(run).toHaveBeenCalledTimes(2)
   })
 
+  it.each([
+    ['a D1 internal error', 'D1_ERROR: internal error; reference = e_fPYqxG_bfd9e6d7fa3048669689194f0d513825'],
+    ['a lost D1 network connection', 'D1_ERROR: Network connection lost.'],
+  ])('retries a replayable read rejected by %s', async (_label, message) => {
+    const run = vi.fn()
+      .mockRejectedValueOnce(new Error(message))
+      .mockResolvedValue({ id: 1 })
+    const { db } = database(run)
+    const env = { DB: db } as Cloudflare.Env
+
+    const platformDb = createPlatformD1(env, { sleep: async () => {} }).database
+    const row = await platformDb.prepare('SELECT id FROM skills').first<{ id: number }>()
+
+    expect(row).toEqual({ id: 1 })
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['a D1 internal error', 'D1_ERROR: internal error; reference = e_fPYqxG_bfd9e6d7fa3048669689194f0d513825'],
+    ['a lost D1 network connection', 'D1_ERROR: Network connection lost.'],
+  ])('does not replay a write rejected by %s', async (_label, message) => {
+    const error = new Error(message)
+    const run = vi.fn().mockRejectedValue(error)
+    const { db } = database(run)
+    const env = { DB: db } as Cloudflare.Env
+
+    const platformDb = createPlatformD1(env, { sleep: async () => {} }).database
+
+    await expect(platformDb.prepare('UPDATE skills SET stars = 1').run()).rejects.toBe(error)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
   describe('an overload longer than a few hundred milliseconds', () => {
     const overloaded = () => new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.')
 
@@ -113,6 +145,21 @@ describe('createPlatformD1', () => {
       const result = await settle(platformDb.prepare('SELECT id FROM skills').first<{ id: number }>())
 
       expect(result).toEqual({ status: 'fulfilled', value: { id: 1 } })
+    })
+
+    it('keeps a read alive through a 2.5 s D1 network disconnect within the 4 s budget', async () => {
+      const { db } = database(async () => {
+        if (Date.now() < 2_500)
+          throw new Error('D1_ERROR: Network connection lost.')
+        return { id: 1 }
+      })
+      const platformDb = createPlatformD1({ DB: db } as Cloudflare.Env, { random: () => 1 }).database
+
+      const result = await settle(platformDb.prepare('SELECT id FROM skills').first<{ id: number }>())
+
+      expect(result).toEqual({ status: 'fulfilled', value: { id: 1 } })
+      expect(Date.now()).toBeGreaterThanOrEqual(2_500)
+      expect(Date.now()).toBeLessThanOrEqual(4_000)
     })
 
     it('fails with the overload error once the request has waited about 4 s', async () => {
