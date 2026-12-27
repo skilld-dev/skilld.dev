@@ -37,14 +37,52 @@ describe('filterClientReport', () => {
     expect(filterClientReport(event, {})).toBe(event)
   })
 
-  it('names what a messageless error was thrown with, and never its content (SKILLD-54)', () => {
+  it('drops manifest polling network errors while keeping other fetch failures', () => {
+    const manifestFrameEvent: Event = {
+      exception: {
+        values: [{
+          type: 'TypeError',
+          value: 'Failed to fetch (skilld.dev)',
+          stacktrace: {
+            frames: [
+              { filename: './node_modules/nuxt/dist/app/plugins/check-outdated-build.client.mjs', function: 'getLatestManifest' },
+              { filename: './node_modules/nuxt/dist/app/composables/manifest.mjs', function: 'fetchManifest' },
+            ],
+          },
+        }],
+      },
+    }
+    expect(filterClientReport(manifestFrameEvent, { originalException: new TypeError('Failed to fetch') })).toBeNull()
+
+    const manifestBreadcrumbEvent: Event = {
+      exception: { values: [{ type: 'TypeError', value: 'Load failed' }] },
+      breadcrumbs: [
+        { category: 'fetch', level: 'error', data: { method: 'GET', url: '/_nuxt/v2/builds/meta/11f0a415-2823-4a01-874f-ba9463bd0daa.json' } },
+      ],
+    }
+    expect(filterClientReport(manifestBreadcrumbEvent, { originalException: new TypeError('Load failed') })).toBeNull()
+
+    const apiFetchEvent: Event = {
+      exception: { values: [{ type: 'TypeError', value: 'Failed to fetch (skilld.dev)' }] },
+      breadcrumbs: [
+        { category: 'fetch', level: 'error', data: { method: 'GET', url: '/api/skills' } },
+      ],
+    }
+    expect(filterClientReport(apiFetchEvent, { originalException: new TypeError('Failed to fetch') })).toBe(apiFetchEvent)
+  })
+
+  it('names what a messageless or default HTTPError was thrown with, and never its content', () => {
     const loadFailure = new globalThis.Event('error')
     Object.defineProperty(loadFailure, 'target', { value: { tagName: 'SCRIPT', src: 'https://skilld.dev/_nuxt/v2/BzUDwpzU.js' } })
     const fromEvent = filterClientReport(report('Error', ''), { originalException: wrappedWithoutMessage(loadFailure) })
     expect(fromEvent?.tags).toEqual({ 'thrown.cause': 'Event:error:SCRIPT' })
 
-    const fromObject = filterClientReport(report('Error', ''), { originalException: wrappedWithoutMessage({ secret: 'value' }) })
-    expect(fromObject?.tags).toEqual({ 'thrown.cause': 'Object' })
+    const fromObject = filterClientReport(report('Error', ''), { originalException: wrappedWithoutMessage({ secret: 'value', code: 42 }) })
+    expect(fromObject?.tags).toEqual({ 'thrown.cause': 'Object:code,secret' })
+
+    const httpError500 = Object.assign(new Error('HTTPError 500', { cause: { status: 500, type: 'nav', token: 'private' } }), { name: 'HTTPError' })
+    const fromHttpError = filterClientReport(report('HTTPError', 'HTTPError 500'), { originalException: httpError500 })
+    expect(fromHttpError?.tags).toEqual({ 'thrown.cause': 'Object:status,token,type' })
   })
 
   it('leaves the tags alone when the error carries its own message', () => {

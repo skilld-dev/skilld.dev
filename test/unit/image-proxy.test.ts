@@ -72,8 +72,8 @@ describe('parseImageTarget', () => {
 
 describe('avatar proxy addresses', () => {
   it.each([
-    ['a GitHub avatar', 'https://avatars.githubusercontent.com/u/1?v=4'],
-    ['a GitHub login avatar', 'https://github.com/harlan-zw.png'],
+    ['a sized GitHub avatar', 'https://avatars.githubusercontent.com/u/1?v=4&s=64'],
+    ['a sized GitHub login avatar', 'https://github.com/harlan-zw.png?size=64'],
     ['an X avatar', 'https://pbs.twimg.com/profile_images/1/a_normal.jpg'],
     ['a Bluesky avatar thumbnail', 'https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:abc/bafk@jpeg'],
   ])('proxies %s', (_label, src) => {
@@ -91,11 +91,36 @@ describe('avatar proxy addresses', () => {
     expect(parseImageProxyRequest('avatar', { url: src })).toEqual({ _tag: 'NotFound', reason: 'not-avatar' })
   })
 
-  it('proxies a full-size Bluesky avatar as its thumbnail', () => {
-    const path = avatarProxyUrl('https://cdn.bsky.app/img/avatar/plain/did:plc:abc/bafk@jpeg')!
+  it.each([
+    [
+      'a full-size Bluesky avatar',
+      'https://cdn.bsky.app/img/avatar/plain/did:plc:abc/bafk@jpeg',
+      'https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:abc/bafk@jpeg',
+    ],
+    [
+      'an unsized GitHub avatar',
+      'https://avatars.githubusercontent.com/u/84525',
+      'https://avatars.githubusercontent.com/u/84525?s=192',
+    ],
+    [
+      'an unsized versioned GitHub avatar',
+      'https://avatars.githubusercontent.com/u/84525?v=4',
+      'https://avatars.githubusercontent.com/u/84525?v=4&s=192',
+    ],
+    [
+      'an unsized GitHub login avatar',
+      'https://github.com/harlan-zw.png',
+      'https://github.com/harlan-zw.png?size=192',
+    ],
+  ])('normalizes %s to a thumbnail size in generated and direct proxy requests', (_label, src, expected) => {
+    const path = avatarProxyUrl(src)!
     expect(parseImageProxyRequest('avatar', queryOf(path))).toEqual({
       _tag: 'Ok',
-      request: avatar('https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:abc/bafk@jpeg'),
+      request: avatar(expected),
+    })
+    expect(parseImageProxyRequest('avatar', { url: src })).toEqual({
+      _tag: 'Ok',
+      request: avatar(expected),
     })
   })
 

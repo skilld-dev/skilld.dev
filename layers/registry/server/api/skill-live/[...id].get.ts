@@ -9,6 +9,9 @@ interface SkillsShAuditResponse {
   audits?: AuditEntry[]
 }
 
+// Bounded so a stalled skills.sh response with one retry settles well inside ocache's 30 s limit.
+const SKILL_LIVE_FETCH_TIMEOUT_MS = 5_000
+
 async function fetchAuditsFromApi(id: string): Promise<AuditEntry[]> {
   // Audit endpoint is documented as auth-optional; 404 means "no audits yet
   // for this skill" rather than a real error, so we squash both into [].
@@ -18,6 +21,7 @@ async function fetchAuditsFromApi(id: string): Promise<AuditEntry[]> {
       'Accept': 'application/json',
     },
     retry: 1,
+    timeout: SKILL_LIVE_FETCH_TIMEOUT_MS,
   }).catch(() => {
     emitOperationalEvent(createWideEvent({ operation: 'skill-live-fetch', outcome: 'failed' }))
     return null

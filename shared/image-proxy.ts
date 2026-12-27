@@ -91,17 +91,32 @@ export function avatarProxyUrl(src: string | null | undefined): string | undefin
   return `${IMAGE_PROXY_PREFIX}/avatar?url=${encodeURIComponent(avatarAtThumbnailSize(target.url).href)}`
 }
 
+const GITHUB_AVATAR_THUMBNAIL_SIZE = '192'
+
 /**
- * Bluesky's `avatar` path serves the upload at full size, often 1000 pixels
- * square. Pages draw avatars at 20 to 40 pixels, so the trending board shipped
- * about 760 kB of Bluesky avatars where the `avatar_thumbnail` path sends 39 kB.
+ * Rewrites full-size avatar URLs to a bounded thumbnail size.
+ *
+ * Bluesky's `avatar` path serves the upload at full size (often 1000 px), and
+ * unsized GitHub avatars exceed 300 kB (SKILLD-2Z). Pages draw avatars at up
+ * to 96 px (192 px at 2x), where GitHub serves 60 to 72 kB.
  */
-function avatarAtThumbnailSize(url: URL): URL {
-  if (url.hostname !== 'cdn.bsky.app' || !url.pathname.startsWith('/img/avatar/'))
-    return url
-  const thumbnail = new URL(url)
-  thumbnail.pathname = url.pathname.replace('/img/avatar/', '/img/avatar_thumbnail/')
-  return thumbnail
+export function avatarAtThumbnailSize(url: URL): URL {
+  if (url.hostname === 'cdn.bsky.app' && url.pathname.startsWith('/img/avatar/')) {
+    const thumbnail = new URL(url)
+    thumbnail.pathname = url.pathname.replace('/img/avatar/', '/img/avatar_thumbnail/')
+    return thumbnail
+  }
+  if (url.hostname === 'avatars.githubusercontent.com' && !url.searchParams.has('s') && !url.searchParams.has('size')) {
+    const thumbnail = new URL(url)
+    thumbnail.searchParams.set('s', GITHUB_AVATAR_THUMBNAIL_SIZE)
+    return thumbnail
+  }
+  if (url.hostname === 'github.com' && /^\/[a-z0-9-]+\.png$/i.test(url.pathname) && !url.searchParams.has('s') && !url.searchParams.has('size')) {
+    const thumbnail = new URL(url)
+    thumbnail.searchParams.set('size', GITHUB_AVATAR_THUMBNAIL_SIZE)
+    return thumbnail
+  }
+  return url
 }
 
 /** The proxy address for a GitHub account avatar at a pixel size. */
