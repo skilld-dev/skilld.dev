@@ -270,6 +270,39 @@ describe('purpose records', () => {
     finally { sqlite.close() }
   })
 
+  it('spaces out background checks without delaying new model or prompt decisions', async () => {
+    const sqlite = createSqliteD1(allMigrations())
+    const day = 86400
+    const candidate = { owner: 'org', repo: 'directory' }
+    try {
+      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'directory\',3)')
+      await refreshRepositoryPurpose({ db: sqlite.db, readEvidence: async () => evidence, judge }, candidate, 1000)
+      const due = (age: number) => listRepositoryPurposeCandidates(sqlite.db, 1000 + age)
+      expect(await due(29 * day)).toEqual([])
+      expect(await due(30 * day)).toEqual([candidate])
+      sqlite.raw.exec('UPDATE repos SET pushed_at=1001')
+      expect(await due(day - 1)).toEqual([])
+      expect(await due(day)).toEqual([candidate])
+      sqlite.raw.exec('UPDATE repository_purpose SET prompt_version=\'old\'')
+      expect(await due(1)).toEqual([candidate])
+    }
+    finally { sqlite.close() }
+  })
+
+  it('queues at most fifteen background classifications and keeps large repositories first', async () => {
+    const sqlite = createSqliteD1(allMigrations())
+    try {
+      const add = sqlite.raw.prepare('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',?,?)')
+      for (let i = 0; i < 16; i++)
+        add.run(`small-${i}`, 1)
+      add.run('z-large', 101)
+      const queue = await listRepositoryPurposeCandidates(sqlite.db, 1000)
+      expect(queue).toHaveLength(15)
+      expect(queue[0]?.repo).toBe('z-large')
+    }
+    finally { sqlite.close() }
+  })
+
   it('reuses fallback Claude findings until the active model switches to OpenAI', async () => {
     const sqlite = createSqliteD1(allMigrations())
     const judgeMock = vi.fn(async () => ({ ...await judge(), model: 'claude-haiku-5-5' }))
