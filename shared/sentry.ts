@@ -142,12 +142,14 @@ function isOutdatedBuildNetworkError<T extends Event>(event: T, originalExceptio
     return true
   }
   const breadcrumbs = event.breadcrumbs ?? []
-  return breadcrumbs.some((breadcrumb) => {
+  for (let i = breadcrumbs.length - 1; i >= 0; i--) {
+    const breadcrumb = breadcrumbs[i]!
     if (breadcrumb.category !== 'fetch' && breadcrumb.category !== 'xhr')
-      return false
+      continue
     const url = breadcrumb.data?.url
     return typeof url === 'string' && BUILD_META_PATH.test(url) && breadcrumb.data?.status_code === undefined
-  })
+  }
+  return false
 }
 
 function describePlainObjectCause(cause: object): string {

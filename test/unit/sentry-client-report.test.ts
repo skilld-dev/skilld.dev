@@ -65,6 +65,7 @@ describe('filterClientReport', () => {
     const apiFetchEvent: Event = {
       exception: { values: [{ type: 'TypeError', value: 'Failed to fetch (skilld.dev)' }] },
       breadcrumbs: [
+        { category: 'fetch', level: 'error', data: { method: 'GET', url: '/_nuxt/v2/builds/meta/11f0a415-2823-4a01-874f-ba9463bd0daa.json' } },
         { category: 'fetch', level: 'error', data: { method: 'GET', url: '/api/skills' } },
       ],
     }

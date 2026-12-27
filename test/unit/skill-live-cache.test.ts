@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { isDependencyOutageError } from '#shared/server/dependency-outage'
 
 interface CacheEntry {
   value?: unknown
@@ -107,14 +108,25 @@ describe('skill live audit cache', () => {
     expect(timeout as number).toBeLessThanOrEqual(10_000)
   })
 
-  it('degrades to an empty audit list when the upstream fetch times out', async () => {
-    nextFetchError = Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })
+  it('caches an empty audit list when skills.sh answers 404', async () => {
+    nextFetchError = Object.assign(new Error('Not Found'), { statusCode: 404 })
 
     const result = await handler(event()) as { id: string, audits: unknown[], source: string }
 
     expect(result.id).toBe('acme/skills/deploy')
     expect(result.audits).toEqual([])
     expect(result.source).toBe('skills.sh')
+    expect(cacheWrites).toBe(1)
+  })
+
+  it('raises an uncached dependency outage when the upstream fetch times out', async () => {
+    nextFetchError = Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })
+
+    const error = await handler(event()).catch((caught: unknown) => caught)
+
+    expect(error).toMatchObject({ statusCode: 503 })
+    expect(isDependencyOutageError(error)).toBe(true)
+    expect(cacheWrites).toBe(0)
   })
 })
 
