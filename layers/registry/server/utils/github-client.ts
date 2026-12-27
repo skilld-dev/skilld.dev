@@ -245,7 +245,11 @@ interface CachedEntry<T> {
 
 const ETAG_PREFIX = 'gh-etag:'
 const ETAG_TTL = 60 * 60 * 24 * 7
-const GITHUB_TREE_PATH = /^\/repos\/[^/]+\/[^/]+\/git\/trees\/.+$/
+// A busy Repository can leave hundreds of superseded tree SHAs in a week.
+// Keep large snapshots through retries and sync continuations on the same SHA.
+const LARGE_PINNED_TREE_TTL = 6 * 60 * 60
+const TREE_SHA = /^[a-f0-9]{40}$/i
+const GITHUB_TREE_PATH = /^\/repos\/[^/]+\/[^/]+\/git\/trees\/(.+)$/
 
 function etagKey(url: string): string {
   return `${ETAG_PREFIX}${url}`
@@ -282,12 +286,12 @@ async function ghRequest<T>(
   headers.set('X-GitHub-Api-Version', '2022-11-28')
 
   const path = new URL(url).pathname
-  const isTree = GITHUB_TREE_PATH.test(path)
+  const treeRef = GITHUB_TREE_PATH.exec(path)?.[1]
   const cacheKey = etagKey(url)
   const cache = bindings.KV_CACHE
   let cached: CachedEntry<T> | null = null
   if (cache) {
-    const readCache = isTree
+    const readCache = treeRef
       ? cache.get<unknown>(cacheKey, 'json').then(decodeGithubTreeCacheValue).then(readGithubTreeCacheEntry<T>)
       : cache.get<CachedEntry<T>>(cacheKey, 'json')
     cached = await readCache.catch(() => {
@@ -331,8 +335,12 @@ async function ghRequest<T>(
   const newEtag = res.headers.get('etag')
   if (newEtag && cache) {
     const entry = { etag: newEtag, body }
-    const write = isTree
-      ? putGithubTreeCacheValue(cache, cacheKey, entry, { source: 'registry', expirationTtl: ETAG_TTL })
+    const write = treeRef
+      ? putGithubTreeCacheValue(cache, cacheKey, entry, {
+          source: 'registry',
+          expirationTtl: ETAG_TTL,
+          oversizedTtl: TREE_SHA.test(treeRef) ? LARGE_PINNED_TREE_TTL : ETAG_TTL,
+        })
       : cache.put(cacheKey, JSON.stringify(entry), { expirationTtl: ETAG_TTL })
     await write.catch(() => emitOperationalEvent(createWideEvent({ operation: 'github-etag-cache-write', outcome: 'failed' })))
   }

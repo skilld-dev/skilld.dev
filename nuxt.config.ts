@@ -143,6 +143,7 @@ export default defineNuxtConfig({
       'cache.servedStale',
       'cache.source',
       'cache.storedBytes',
+      'cache.ttlSeconds',
       'cache.writeFailed',
       'eligible.count',
       'error.count',

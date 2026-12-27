@@ -260,6 +260,7 @@ describe('the KV store for immutable GitHub answers', () => {
       'operation': 'github-tree-cache-write',
       'outcome': 'success',
       'cache.source': 'artifact',
+      'cache.ttlSeconds': 30 * 24 * 60 * 60,
       'cache.rawBytes': raw.length,
       'cache.storedBytes': stored.length,
     })
