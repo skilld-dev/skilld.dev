@@ -661,20 +661,18 @@ export default defineNuxtConfig({
     // cookie read, and fed by the same feeds, so the same lifetimes hold. A
     // render measured 300 to 480 ms to first byte from Sydney on 2026-10-01.
     '/': edgeCache({ maxAge: 60, staleWhileRevalidate: 3600 }),
-    // Skill pages, rendered signed out like the board; likes and the session
-    // load in the browser. A Skill only changes when a sync lands, so 300s
-    // fresh. A render measured 0.3 to 2.7 s to first byte from Sydney on
-    // 2026-10-01. nuxt-cloudflare refuses to store any non-200, so a 404 or a
-    // 503 from a D1 blip never reaches the cache.
+    // Public GitHub pages render signed out. Likes and the session load in the browser.
+    // Repeated crawls can reuse a render for 30 minutes. Shorten the stale window
+    // to 35 minutes so the maximum age remains 65 minutes. Only 200s are cached.
     //
     // Owner and repository hubs render signed out and vary on User-Agent for
     // crawler renders. Nitro 3 matches the hub segments explicitly.
     // File deep links (`/gh/o/r/s/-/...`) also render signed out without
     // bot-specific branches; `skill-file-page.ts` sets `Vary: Host`.
-    '/gh/:owner': edgeCache({ maxAge: 300, staleWhileRevalidate: 3600 }),
-    '/gh/:owner/:repo': edgeCache({ maxAge: 300, staleWhileRevalidate: 3600 }),
-    '/gh/:owner/:repo/:name': edgeCache({ maxAge: 300, staleWhileRevalidate: 3600 }),
-    '/gh/:owner/:repo/:name/-/**': edgeCache({ maxAge: 300, staleWhileRevalidate: 3600 }),
+    '/gh/:owner': edgeCache({ maxAge: 1800, staleWhileRevalidate: 2100 }),
+    '/gh/:owner/:repo': edgeCache({ maxAge: 1800, staleWhileRevalidate: 2100 }),
+    '/gh/:owner/:repo/:name': edgeCache({ maxAge: 1800, staleWhileRevalidate: 2100 }),
+    '/gh/:owner/:repo/:name/-/**': edgeCache({ maxAge: 1800, staleWhileRevalidate: 2100 }),
     // Raw markdown and the typeahead index deliberately keep browser caching
     // too: both are large, identical for everyone, and only change when the
     // registry does.

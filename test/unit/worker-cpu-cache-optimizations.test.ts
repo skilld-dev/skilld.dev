@@ -39,11 +39,15 @@ describe('worker CPU and edge cache rules', () => {
     expect(rule?.headers?.['cloudflare-cdn-cache-control']).toBe('public, max-age=31536000, immutable')
   })
 
-  it('edge-caches Skill file deep links (/gh/:owner/:repo/:name/-/**)', () => {
-    const rule = config.default.routeRules?.['/gh/:owner/:repo/:name/-/**']
-    expect(rule?.headers?.['cloudflare-cdn-cache-control']).toContain('public')
-    expect(rule?.headers?.['cloudflare-cdn-cache-control']).toContain('max-age=300')
-    expect(rule?.headers?.['cloudflare-cdn-cache-control']).toContain('stale-while-revalidate=3600')
+  it.each([
+    '/gh/:owner',
+    '/gh/:owner/:repo',
+    '/gh/:owner/:repo/:name',
+    '/gh/:owner/:repo/:name/-/**',
+  ])('keeps %s fresh for 30 minutes within the existing 65-minute window', (path) => {
+    const headers = config.default.routeRules?.[path]?.headers
+    expect(headers?.['cloudflare-cdn-cache-control']).toBe('public, max-age=1800, stale-while-revalidate=2100')
+    expect(headers?.['cache-control']).toBeUndefined()
   })
 })
 
