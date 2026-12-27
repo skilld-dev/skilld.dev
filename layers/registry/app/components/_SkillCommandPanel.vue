@@ -223,7 +223,7 @@ function copyFrom(next: CommandMode) {
           <li>
             <NuxtLink
               :to="`${runUrl}.md?action=fork`"
-              class="inline-flex min-h-9 items-center gap-2 text-default underline-offset-2 hover:underline"
+              class="inline-flex min-h-11 items-center gap-2 text-default underline-offset-2 hover:underline"
               :aria-describedby="forkNoteId"
             >
               <UIcon
