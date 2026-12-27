@@ -330,10 +330,10 @@ async function ghRequest<T>(
   const body = (await res.json()) as T
   const newEtag = res.headers.get('etag')
   if (newEtag && cache) {
-    const raw = JSON.stringify({ etag: newEtag, body })
+    const entry = { etag: newEtag, body }
     const write = isTree
-      ? putGithubTreeCacheValue(cache, cacheKey, raw, { source: 'registry', expirationTtl: ETAG_TTL })
-      : cache.put(cacheKey, raw, { expirationTtl: ETAG_TTL })
+      ? putGithubTreeCacheValue(cache, cacheKey, entry, { source: 'registry', expirationTtl: ETAG_TTL })
+      : cache.put(cacheKey, JSON.stringify(entry), { expirationTtl: ETAG_TTL })
     await write.catch(() => emitOperationalEvent(createWideEvent({ operation: 'github-etag-cache-write', outcome: 'failed' })))
   }
 
