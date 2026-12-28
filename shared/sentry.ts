@@ -97,6 +97,7 @@ const BUILD_META_PATH = /\/builds\/meta\/[\w-]+\.json\b/
 const OUTDATED_BUILD_FRAME = /check-outdated-build\.client|\/composables\/manifest\./
 const DEFAULT_HTTP_ERROR_MESSAGE = /^HTTPError \d{3}$/
 const SAFE_KEY_NAME = /^[a-z_$][\w$-]{0,31}$/i
+const ROUTER_ERROR_TTL_MS = 5_000
 
 /**
  * Browser reports that name no site defect.
@@ -152,12 +153,78 @@ function isOutdatedBuildNetworkError<T extends Event>(event: T, originalExceptio
   return false
 }
 
+function hasDefaultErrorMessage(message: unknown): boolean {
+  return message === '' || (typeof message === 'string' && DEFAULT_HTTP_ERROR_MESSAGE.test(message))
+}
+
 function describePlainObjectCause(cause: object): string {
   const keys = Object.keys(cause)
     .filter(key => SAFE_KEY_NAME.test(key))
     .sort()
     .slice(0, 8)
   return keys.length > 0 ? `Object:${keys.join(',')}` : 'Object'
+}
+
+function describeThrownValueInner(value: unknown, depth: number): string {
+  if (value === null)
+    return 'null'
+  if (value === undefined)
+    return 'undefined'
+  if (typeof globalThis.Event === 'function' && value instanceof globalThis.Event) {
+    const target = value.target as { tagName?: unknown } | null
+    return typeof target?.tagName === 'string' ? `Event:${value.type}:${target.tagName}` : `Event:${value.type}`
+  }
+  if (typeof globalThis.DOMException === 'function' && value instanceof globalThis.DOMException)
+    return value.name && value.name !== 'DOMException' ? `DOMException:${value.name}` : 'DOMException'
+  if (value instanceof Error) {
+    const name = value.name || 'Error'
+    if (depth === 0 && hasDefaultErrorMessage(value.message) && value.cause !== undefined && value.cause !== value)
+      return `${name}:${describeThrownValueInner(value.cause, 1)}`
+    return name
+  }
+  if (typeof value !== 'object')
+    return typeof value
+  const tag = Object.prototype.toString.call(value).slice(8, -1)
+  return tag === 'Object' ? describePlainObjectCause(value) : tag
+}
+
+/**
+ * The kind of any raw thrown value, never its content.
+ */
+export function describeThrownValue(value: unknown): string {
+  return describeThrownValueInner(value, 0)
+}
+
+interface RecordedRouterError {
+  cause: string
+  recordedAt: number
+}
+
+let lastRouterError: RecordedRouterError | null = null
+
+/**
+ * Records the safe kind of a raw router rejection before Nuxt wraps it in
+ * `NuxtError` (`HTTPError 500`) and drops non-Error causes (SKILLD-6F).
+ */
+export function recordLastRouterError(error: unknown): void {
+  if (error instanceof Error && !hasDefaultErrorMessage(error.message))
+    return
+  lastRouterError = {
+    cause: describeThrownValue(error),
+    recordedAt: Date.now(),
+  }
+}
+
+export function clearLastRouterError(): void {
+  lastRouterError = null
+}
+
+function consumeLastRouterError(): string | undefined {
+  const recorded = lastRouterError
+  lastRouterError = null
+  if (!recorded || Date.now() - recorded.recordedAt > ROUTER_ERROR_TTL_MS)
+    return undefined
+  return recorded.cause
 }
 
 /**
@@ -171,19 +238,16 @@ function describePlainObjectCause(cause: object): string {
 function describeThrownCause(error: unknown): string | undefined {
   if (!(error instanceof Error) || error.cause === undefined)
     return undefined
-  if (error.message !== '' && !DEFAULT_HTTP_ERROR_MESSAGE.test(error.message))
+  if (!hasDefaultErrorMessage(error.message))
     return undefined
-  const cause = error.cause
-  if (typeof globalThis.Event === 'function' && cause instanceof globalThis.Event) {
-    const target = cause.target as { tagName?: unknown } | null
-    return typeof target?.tagName === 'string' ? `Event:${cause.type}:${target.tagName}` : `Event:${cause.type}`
-  }
-  if (cause instanceof Error)
-    return cause.name
-  if (typeof cause !== 'object' || cause === null)
-    return typeof cause
-  const tag = Object.prototype.toString.call(cause).slice(8, -1)
-  return tag === 'Object' ? describePlainObjectCause(cause) : tag
+  return describeThrownValue(error.cause)
+}
+
+function isDefaultHttpOrMessagelessEvent<T extends Event>(event: T, originalException: unknown): boolean {
+  if (originalException !== undefined)
+    return originalException instanceof Error && hasDefaultErrorMessage(originalException.message)
+  const values = event.exception?.values ?? []
+  return values.some(value => hasDefaultErrorMessage(value.value))
 }
 
 /**
@@ -199,7 +263,11 @@ export function filterClientReport<T extends Event>(event: T, hint: EventHint): 
   ) {
     return null
   }
-  const thrownCause = describeThrownCause(hint.originalException)
+  let thrownCause = describeThrownCause(hint.originalException)
+  if (isDefaultHttpOrMessagelessEvent(event, hint.originalException)) {
+    const routerCause = consumeLastRouterError()
+    thrownCause ??= routerCause
+  }
   if (thrownCause)
     event.tags = { ...event.tags, 'thrown.cause': thrownCause }
   return scrubSentryEvent(event)
