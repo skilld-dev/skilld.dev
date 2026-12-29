@@ -8,6 +8,8 @@ const RETRYABLE_D1_READ_MESSAGES = [
   'currently processing a long-running export',
   'currently processing an import job',
   'd1 db is overloaded',
+  'd1_error: internal error',
+  'network connection lost',
 ]
 
 /**

@@ -3,6 +3,7 @@ import { createRegistryReviewJobBatch } from '~~/server/utils/registry-jobs-runt
 import { runObservedScheduledTask } from '~~/server/utils/scheduled-run'
 import { reportJobRun } from '~~/server/utils/sync-job-reporter'
 import { observedSchedulePolicy } from '#shared/schedule-policy'
+import { queueAdmittedRepositories } from '../utils/repository-admission'
 
 const BATCH_SIZE = 50
 const CRON = '*/5 * * * *'
@@ -10,7 +11,7 @@ const CRON = '*/5 * * * *'
 export default defineScheduledTask({
   name: 'sync-reviewed-skill-repos',
   cron: '*/5 * * * *',
-  description: 'Dispatch editorially approved skill repositories through the priority sync queue',
+  description: 'Dispatch editorially approved and admitted skill repositories to their sync queues',
   async run({ context }) {
     const env = resolveCloudflareBindings<Cloudflare.Env>(context)
     const db = env?.DB as D1Database | undefined
@@ -26,6 +27,10 @@ export default defineScheduledTask({
       policy: observedSchedulePolicy('sync-reviewed-skill-repos'),
     }, async () => {
       const startedAt = Date.now()
+      const admitted = await queueAdmittedRepositories({
+        db,
+        env: env as Cloudflare.Env & Record<string, unknown>,
+      }, Math.floor(startedAt / 1000))
       const result = await db.prepare(`
         SELECT outbox.owner, outbox.repo, outbox.claim_discovery
         FROM skill_repo_review_sync_outbox AS outbox
@@ -44,7 +49,7 @@ export default defineScheduledTask({
           status: 'ok',
           durationMs: Date.now() - startedAt,
         })
-        return { result: { queued: 0 } }
+        return { result: { queued: 0, admitted } }
       }
 
       const batch = await createRegistryReviewJobBatch(
@@ -81,6 +86,7 @@ export default defineScheduledTask({
           batchId: batch.batchId,
           queued: repos.length,
           deferred,
+          admitted,
         },
       }
     })

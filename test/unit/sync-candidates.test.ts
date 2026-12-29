@@ -4,10 +4,8 @@ import {
   appendRepoReverificationCandidates,
   DISCOVERY_SYNC_CANDIDATES_SQL,
   GENERAL_SYNC_CANDIDATES_SQL,
-  historicalDiscoveryStageCapacity,
   prioritizeRepoSyncCandidates,
   REVERIFY_BROKEN_SYNC_CANDIDATES_SQL,
-  STAGE_HISTORICAL_DISCOVERY_CANDIDATES_SQL,
   SUBSCRIBED_SYNC_CANDIDATES_SQL,
 } from '../../layers/registry/server/utils/sync-candidates'
 
@@ -253,44 +251,6 @@ describe('github sync candidate selection', () => {
     expect(plan.map(row => row.detail).join('\n')).toContain('idx_discovery_candidates_due')
   })
 
-  it('stages bounded historical skill-less repos without reviving broken inventory', () => {
-    sqlite.exec(`
-      INSERT INTO repos VALUES
-        ('archive', 'first', 1, NULL, NULL),
-        ('archive', 'second', 2, NULL, NULL),
-        ('archive', 'broken', 3, 4, NULL);
-    `)
-
-    const result = sqlite
-      .prepare(STAGE_HISTORICAL_DISCOVERY_CANDIDATES_SQL)
-      .run({ 1: 1_000_000, 2: 2 })
-
-    expect(result.changes).toBe(2)
-    expect(sqlite.prepare(`
-      SELECT owner, repo, source, first_discovered_at, outcome, retry_state
-      FROM discovery_candidates
-      WHERE owner = 'archive'
-      ORDER BY repo
-    `).all()).toEqual([
-      {
-        owner: 'archive',
-        repo: 'first',
-        source: 'historical_inventory',
-        first_discovered_at: 1_000_000,
-        outcome: 'pending',
-        retry_state: 'ready',
-      },
-      {
-        owner: 'archive',
-        repo: 'second',
-        source: 'historical_inventory',
-        first_discovered_at: 1_000_000,
-        outcome: 'pending',
-        retry_state: 'ready',
-      },
-    ])
-  })
-
   it('keeps subscribed repos first, deduplicates them, and reports overflow', () => {
     const result = prioritizeRepoSyncCandidates(
       [
@@ -346,19 +306,6 @@ describe('github sync candidate selection', () => {
       'general/1',
     ])
     expect(result.deferred).toBe(3)
-  })
-
-  it('fills unused general reserve with discovery without over-staging', () => {
-    const subscribed = [{ owner: 'acme', repo: 'watched', ls: 1 }]
-    const general = [{ owner: 'general', repo: 'only', ls: 1 }]
-    const discovery = [{ owner: 'discovery', repo: 'existing', ls: 1 }]
-
-    expect(historicalDiscoveryStageCapacity(
-      subscribed,
-      general,
-      discovery,
-      { limit: 6, generalReserve: 2, maxHistorical: 250 },
-    )).toBe(3)
   })
 
   it('appends re-verification candidates only into unused slots behind live pools', () => {

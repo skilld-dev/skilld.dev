@@ -126,8 +126,10 @@ export interface ListLedgerOptions {
   status?: LedgerStatus | 'all'
   source?: LedgerSource | 'all'
   /**
-   * `held` returns only parked rows, `submittable` only rows the submit loop
-   * may still reach. Defaults to both, which is the archive view.
+   * `held` returns only parked rows a release can clear, `submittable` only
+   * rows the submit loop may still reach. Defaults to every row, which is the
+   * archive view. A purpose hold is in neither view: it clears through a
+   * decision in `repository_admissions`, and the gate ignores a release.
    */
   parked?: 'held' | 'submittable' | 'all'
   limit?: number
@@ -156,7 +158,7 @@ export async function listLedger(options: ListLedgerOptions): Promise<LedgerEntr
     conditions.push(`source = ?${params.length}`)
   }
   if (options.parked === 'held')
-    conditions.push(`held_reason IS NOT NULL`)
+    conditions.push(`held_reason IS NOT NULL AND held_reason != 'repository_purpose_review_required'`)
   else if (options.parked === 'submittable')
     conditions.push(`held_reason IS NULL`)
   params.push(options.limit ?? 100)
@@ -541,6 +543,10 @@ export interface ReconcileSummary {
    * only a named human decision can approve it.
    */
   heldPurpose: number
+  /** Released because a person admitted the Repository. */
+  admitted: number
+  /** Closed as `rejected` because a person turned the Repository down. */
+  rejected: number
   /**
    * Returned to `pending` because the purpose classification died on
    * Cloudflare AI gateway infrastructure (AiGateway 7005 billing), not on
@@ -659,6 +665,34 @@ export async function reconcileLedger(input: {
     )
     .run()
 
+  // A person decides a purpose hold once per Repository, on the held
+  // repositories page. Every source that surfaced the Repository follows that
+  // decision here, including one that finds it later.
+  const admitted = await input.db
+    .prepare(
+      `UPDATE discovery_ledger
+       SET held_reason = NULL, reviewed_at = a.reviewed_at, reviewed_by = a.reviewed_by, review_note = a.reason
+       FROM repository_admissions a
+       WHERE a.owner = discovery_ledger.owner
+         AND a.repo = discovery_ledger.repo
+         AND a.decision = 'admitted'
+         AND discovery_ledger.status = 'pending'
+         AND discovery_ledger.held_reason = 'repository_purpose_review_required'`,
+    )
+    .run()
+  const rejected = await input.db
+    .prepare(
+      `UPDATE discovery_ledger
+       SET status = 'rejected', held_reason = NULL,
+         reviewed_at = a.reviewed_at, reviewed_by = a.reviewed_by, review_note = a.reason
+       FROM repository_admissions a
+       WHERE a.owner = discovery_ledger.owner
+         AND a.repo = discovery_ledger.repo
+         AND a.decision = 'rejected'
+         AND discovery_ledger.status IN ('pending', 'submitted')`,
+    )
+    .run()
+
   // `repository_purpose_review_required` is the purpose gate refusing to
   // auto-index a repository it cannot classify, and it is a request for a
   // person, not an answer about the repository. Neither branch above fits:
@@ -668,6 +702,10 @@ export async function reconcileLedger(input: {
   // `submitted_at` is cleared so it stops reporting as stalled. Five
   // production rows sat `submitted` and alarmed nightly before this branch
   // existed.
+  //
+  // Only a failure since the last submission counts. Dead letters live for
+  // thirty days, so an older one would park a released row again before its
+  // new job ran.
   const heldPurpose = await input.db
     .prepare(
       `UPDATE discovery_ledger
@@ -677,6 +715,7 @@ export async function reconcileLedger(input: {
            SELECT 1 FROM failed_jobs f
            WHERE f.job_type = 'registry/repository-submission'
              AND f.exception LIKE '%repository_purpose_review_required%'
+             AND f.failed_at >= discovery_ledger.submitted_at
              AND LOWER(json_extract(f.payload, '$.owner')) = discovery_ledger.owner
              AND LOWER(json_extract(f.payload, '$.repo')) = discovery_ledger.repo
          )
@@ -716,6 +755,7 @@ export async function reconcileLedger(input: {
            SELECT 1 FROM failed_jobs f
            WHERE f.job_type = 'registry/repository-submission'
              AND f.exception LIKE '%AiGatewayError: 7005:%'
+             AND f.failed_at >= discovery_ledger.submitted_at
              AND LOWER(json_extract(f.payload, '$.owner')) = discovery_ledger.owner
              AND LOWER(json_extract(f.payload, '$.repo')) = discovery_ledger.repo
          )
@@ -743,6 +783,8 @@ export async function reconcileLedger(input: {
     empty: changedRows(empty),
     retried: changedRows(retried),
     heldPurpose: changedRows(heldPurpose),
+    admitted: changedRows(admitted),
+    rejected: changedRows(rejected),
     retriedPurpose: changedRows(retriedPurpose),
     stalled: stalled?.n ?? 0,
   }

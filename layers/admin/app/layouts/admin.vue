@@ -18,6 +18,11 @@ const links: NavigationMenuItem[] = [
     to: '/admin/leaderboard-repositories',
   },
   {
+    label: 'Held repositories',
+    icon: 'i-lucide-inbox',
+    to: '/admin/held-repositories',
+  },
+  {
     label: 'Discovery holds',
     icon: 'i-lucide-pause-octagon',
     to: '/admin/discovery-holds',

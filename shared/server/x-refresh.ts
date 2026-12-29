@@ -2,21 +2,8 @@
  * Re-read engagement for posts we already hold, so trending can measure
  * velocity rather than a lifetime total.
  *
- * This is the CHEAP half of the feature, which is the opposite of what it
- * looks like. Pay-per-use deduplicates reads of the same post within a UTC
- * day, and discovery already paid for each post's first read, so re-reading a
- * post on the same day costs nothing. Refresh is only charged when a post's
- * hot window crosses midnight UTC.
- *
- * Discovery is the expensive half: every post the search matches is a first
- * read at $0.005. Its budget lives in `x-ingest.ts`.
- *
- * Measured 17 to 23 Nov 2026, refresh still read posts on 1,003 later UTC
- * days in a week, about 143 a day, and 478 of those were posts that link no
- * repository or Skill. Trending never reads their engagement. Lookups also
- * asked for the author, which discovery already stores. The X Developer
- * Console billed 448 User reads against 10,190 Post reads in the 30 days to
- * 24 Nov 2026, so Post reads are the cost that matters here.
+ * Discovery already paid for the first read. A lookup on a later UTC day
+ * costs another read, so check the age before calling X.
  *
  * Three guards remain here:
  *
@@ -73,12 +60,6 @@ export interface XRefreshSummary {
 interface ClaimedRow {
   post_id: string
   posted_at: number
-  favourite_count: number
-  repost_count: number
-  reply_count: number
-  quote_count: number
-  bookmark_count: number
-  metrics_updated_at: number
   /** 1 when trending reads this post: it links a repository or a Skill. */
   linked: number
 }
@@ -107,8 +88,7 @@ export async function refreshXEngagement(deps: XRefreshDeps): Promise<XRefreshSu
 
   const claimed = await db
     .prepare(
-      `SELECT post_id, posted_at, favourite_count, repost_count, reply_count,
-              quote_count, bookmark_count, metrics_updated_at,
+      `SELECT post_id, posted_at,
               (EXISTS (SELECT 1 FROM x_post_repos r WHERE r.post_id = x_posts.post_id)
                 OR EXISTS (SELECT 1 FROM x_post_skills s WHERE s.post_id = x_posts.post_id)) AS linked
        FROM x_posts
@@ -127,22 +107,31 @@ export async function refreshXEngagement(deps: XRefreshDeps): Promise<XRefreshSu
   const claimedRows = claimed.results ?? []
   summary.claimed = claimedRows.length
 
-  const unlinked = claimedRows.filter(row => !row.linked)
-  if (unlinked.length > 0) {
-    summary.unlinked = unlinked.length
-    summary.frozen += unlinked.length
-    await db.batch(unlinked.map(row => db.prepare(
-      `UPDATE x_posts SET refresh_tier = 'frozen', next_refresh_at = ?2 WHERE post_id = ?1`,
-    ).bind(row.post_id, now + FROZEN_SENTINEL_SECONDS)))
-  }
+  const nextRefresh = new Map<string, number>()
+  const frozen: D1PreparedStatement[] = []
+  for (const row of claimedRows) {
+    const plan = planRefresh({ postedAt: row.posted_at }, now, policy)
+    if (row.linked && plan.tier === 'hot') {
+      nextRefresh.set(row.post_id, plan.nextRefreshAt)
+      continue
+    }
 
-  const rows = claimedRows.filter(row => row.linked)
-  const byId = new Map(rows.map(r => [r.post_id, r]))
+    if (!row.linked)
+      summary.unlinked += 1
+    frozen.push(db.prepare(
+      `UPDATE x_posts SET refresh_tier = 'frozen', next_refresh_at = ?2 WHERE post_id = ?1`,
+    ).bind(row.post_id, now + FROZEN_SENTINEL_SECONDS))
+  }
+  if (frozen.length)
+    await db.batch(frozen)
+  summary.frozen = frozen.length
+
+  const postIds = [...nextRefresh.keys()]
   const refreshedPostIds: string[] = []
 
-  for (let i = 0; i < rows.length; i += X_LOOKUP_BATCH_SIZE) {
-    const batch = rows.slice(i, i + X_LOOKUP_BATCH_SIZE)
-    const result = await client.lookupPosts(batch.map(r => r.post_id))
+  for (let i = 0; i < postIds.length; i += X_LOOKUP_BATCH_SIZE) {
+    const batch = postIds.slice(i, i + X_LOOKUP_BATCH_SIZE)
+    const result = await client.lookupPosts(batch)
 
     if (result._tag === 'err') {
       // Stop on the first failure. Unclaimed posts keep their existing
@@ -157,19 +146,13 @@ export async function refreshXEngagement(deps: XRefreshDeps): Promise<XRefreshSu
     const statements: D1PreparedStatement[] = []
 
     for (const fresh of result.value.posts) {
-      const previous = byId.get(fresh.id)
-      if (!previous)
+      const nextRefreshAt = nextRefresh.get(fresh.id)
+      if (nextRefreshAt === undefined)
         continue
       returned.add(fresh.id)
       refreshedPostIds.push(fresh.id)
 
-      const plan = planRefresh({ postedAt: previous.posted_at }, now, policy)
-
-      if (plan.tier === 'hot')
-        summary.promotedToHot += 1
-      else
-        summary.frozen += 1
-
+      summary.promotedToHot += 1
       summary.refreshed += 1
 
       statements.push(
@@ -203,23 +186,23 @@ export async function refreshXEngagement(deps: XRefreshDeps): Promise<XRefreshSu
           fresh.metrics.bookmarkCount,
           fresh.metrics.impressionCount,
           now,
-          plan.tier,
-          plan.nextRefreshAt,
+          'hot',
+          nextRefreshAt,
         ),
       )
     }
 
     // Anything requested and not returned is gone. Freezing it keeps the row
     // and its last known counts for display, and stops paying to ask again.
-    for (const row of batch) {
-      if (returned.has(row.post_id))
+    for (const postId of batch) {
+      if (returned.has(postId))
         continue
       summary.vanished += 1
       summary.frozen += 1
       statements.push(
         db.prepare(
           `UPDATE x_posts SET refresh_tier = 'frozen', next_refresh_at = ?2 WHERE post_id = ?1`,
-        ).bind(row.post_id, now + FROZEN_SENTINEL_SECONDS),
+        ).bind(postId, now + FROZEN_SENTINEL_SECONDS),
       )
     }
 

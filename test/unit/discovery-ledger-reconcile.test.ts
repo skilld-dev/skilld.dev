@@ -8,6 +8,7 @@ const MIGRATIONS = [
   'migrations/0101_discovery_ledger_size_guard.sql',
   'migrations/0106_discovery_ledger_attempts.sql',
   'migrations/0107_discovery_ledger_gone.sql',
+  'migrations/0170_repository_admissions.sql',
 ]
 const NOW = 1_760_000_000
 
@@ -118,6 +119,51 @@ describe('reconcileLedger purpose hold', () => {
     expect(result.indexed).toBe(1)
     expect(result.heldPurpose).toBe(0)
     expect(ledgerRow('late', 'winner').status).toBe('indexed')
+  })
+
+  it.each([
+    ['heldPurpose', 'repository_purpose_review_required'],
+    ['retriedPurpose', 'AiGatewayError: 7005: Unified billing service unavailable'],
+  ] as const)('does not judge a resubmission by the older dead letter: %s', async (counter, exception) => {
+    queueTables()
+    seedSubmitted('antfu', 'skills-pack')
+    deadLetter('antfu', 'skills-pack', exception)
+    db().raw.prepare(`UPDATE discovery_ledger SET submitted_at = ?`).run(NOW - 60)
+
+    const result = await reconcileLedger({ db: db().db, now: NOW })
+
+    expect(result[counter]).toBe(0)
+    expect(ledgerRow('antfu', 'skills-pack')).toMatchObject({ status: 'submitted', held_reason: null })
+  })
+
+  it.each([
+    ['admitted', { status: 'pending', held_reason: null }],
+    ['rejected', { status: 'rejected', held_reason: null }],
+  ] as const)('moves a parked row after a person %s the Repository', async (decision, expected) => {
+    queueTables()
+    seedSubmitted('antfu', 'skills-pack')
+    deadLetter('antfu', 'skills-pack', 'repository_purpose_review_required')
+    await reconcileLedger({ db: db().db, now: NOW })
+    db().raw.prepare(`INSERT INTO repository_admissions (owner, repo, decision, reason, reviewed_by, reviewed_at) VALUES ('antfu', 'skills-pack', ?, 'Read the source.', 'human', ?)`).run(decision, NOW)
+
+    const result = await reconcileLedger({ db: db().db, now: NOW + 900 })
+
+    expect(result[decision]).toBe(1)
+    expect(ledgerRow('antfu', 'skills-pack')).toMatchObject(expected)
+    expect(db().raw.prepare(`SELECT reviewed_by, review_note FROM discovery_ledger`).get())
+      .toEqual({ reviewed_by: 'human', review_note: 'Read the source.' })
+  })
+
+  it('closes a rejected Repository that another source submits later', async () => {
+    queueTables()
+    seedSubmitted('antfu', 'skills-pack')
+    deadLetter('antfu', 'skills-pack', 'repository_admission_rejected')
+    db().raw.prepare(`INSERT INTO repository_admissions (owner, repo, decision, reason, reviewed_by, reviewed_at) VALUES ('antfu', 'skills-pack', 'rejected', 'A list of links.', 'human', ?)`).run(NOW - 86400)
+
+    const result = await reconcileLedger({ db: db().db, now: NOW })
+
+    expect(result).toMatchObject({ rejected: 1, stalled: 0 })
+    expect(ledgerRow('antfu', 'skills-pack').status).toBe('rejected')
   })
 
   it('parks a purpose-held row once, not again on every later run', async () => {

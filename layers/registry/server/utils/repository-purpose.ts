@@ -108,6 +108,9 @@ export function repositoryPurposeAnthropicRequest(evidence: RepositoryPurposeEvi
 
 const probability = z.number().min(0).max(1)
 
+/** A finding, or an admission, needs at least this much of the answer behind it. */
+const CONFIDENT_PROBABILITY = 0.8
+
 const anthropicPurposeReplySchema = z.object({
   choice: z.enum(purposes),
   probabilities: z.object({
@@ -248,7 +251,7 @@ export async function classifyRepositoryPurpose(
   const total = [...probabilities.values()].reduce((sum, value) => sum + value, 0)
   if (Math.abs(total - 1) > 0.02 || [...probabilities.values()].some(value => value > selected))
     return { _tag: 'rejected', reason: 'invalid_answer' }
-  const purpose = selected >= 0.8 ? answer.choice : 'uncertain'
+  const purpose = selected >= CONFIDENT_PROBABILITY ? answer.choice : 'uncertain'
   return {
     _tag: 'classified',
     ...base,
@@ -260,15 +263,33 @@ export async function classifyRepositoryPurpose(
   }
 }
 
+/**
+ * How much of an answer sits on the purposes the gate admits. The gate asks
+ * whether a person must look, and `software` and `skill-pack` both answer no,
+ * so an answer split between them is no reason to hold. Read alone, neither
+ * reached the threshold, and 473 of the 933 held repositories in December 2026
+ * waited on a choice that changed nothing.
+ */
+function admissibleProbability(answer: unknown): number {
+  const parsed = decisionAnswerSchema.safeParse(answer)
+  if (!parsed.success)
+    return 0
+  const total = parsed.data.probabilities
+    .filter(entry => entry.value === 'software' || entry.value === 'skill-pack')
+    .reduce((sum, entry) => sum + entry.probability, 0)
+  // 0.7 + 0.1 falls just under 0.8 in binary floating point.
+  return Number(total.toFixed(6))
+}
+
 export function decideRepositoryPurposeAdmission(input: {
-  purpose: RepositoryPurpose
+  answer: unknown
   hasStoredSkills: boolean
   humanEligible: boolean
   ownerVerified: boolean
 }): { _tag: 'continue' } | { _tag: 'held', reason: 'repository_purpose_review_required' } {
   if (input.hasStoredSkills || input.humanEligible || input.ownerVerified)
     return { _tag: 'continue' }
-  return input.purpose === 'directory' || input.purpose === 'mirror' || input.purpose === 'uncertain'
-    ? { _tag: 'held', reason: 'repository_purpose_review_required' }
-    : { _tag: 'continue' }
+  return admissibleProbability(input.answer) >= CONFIDENT_PROBABILITY
+    ? { _tag: 'continue' }
+    : { _tag: 'held', reason: 'repository_purpose_review_required' }
 }

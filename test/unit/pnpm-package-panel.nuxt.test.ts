@@ -34,7 +34,7 @@ describe('npm package install option', () => {
     expect(wrapper.find('[aria-label="Command type"]').findAll('button').map(button => button.text())).toEqual(['NPM', 'Run', 'Install'])
     await wrapper.findAll('button').find(button => button.text() === 'Run')!.trigger('click')
     expect(wrapper.find('[data-testid="pnpm-package"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Nothing lands on disk.')
+    expect(wrapper.text()).toContain('Run skips installation. Your Agent may still change files.')
     await wrapper.findAll('button').find(button => button.text() === 'Install')!.trigger('click')
     await wrapper.setProps({ modelValue: 'install' })
 

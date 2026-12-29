@@ -48,7 +48,7 @@ describe('repository purpose job', () => {
     const run = vi.fn()
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: { repository: null } })))
     try {
-      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'gone\',3)')
+      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'gone\',101)')
       const ctx = { db: sqlite.db, env: { AI: { gateway: () => ({ run }) }, OPENAI_API_KEY: 'sk-test' }, fail } as unknown as Parameters<typeof job.handle>[1]
       await job.handle({ owner: 'org', repo: 'gone' }, ctx)
       expect(fail).toHaveBeenCalledExactlyOnceWith('repo fetch 404')
@@ -64,7 +64,7 @@ describe('repository purpose job', () => {
     const run = vi.fn()
     vi.stubGlobal('fetch', vi.fn(async () => new Response('Unavailable', { status: 503 })))
     try {
-      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'busy\',3)')
+      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'busy\',101)')
       const ctx = { db: sqlite.db, env: { AI: { gateway: () => ({ run }) }, OPENAI_API_KEY: 'sk-test' }, fail } as unknown as Parameters<typeof job.handle>[1]
       await expect(job.handle({ owner: 'org', repo: 'busy' }, ctx)).rejects.toThrow('Repository purpose source unavailable: 503')
       expect(fail).not.toHaveBeenCalled()
@@ -88,7 +88,7 @@ describe('repository purpose job', () => {
       throw new Error('AiGatewayError: 7003: User Input Error')
     })
     try {
-      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'gone\',3)')
+      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'gone\',101)')
       const ctx = { db: sqlite.db, env: { AI: { gateway: () => ({ run }) }, OPENAI_API_KEY: 'sk-test' }, fail } as unknown as Parameters<typeof job.handle>[1]
       await job.handle({ owner: 'org', repo: 'gone' }, ctx)
       expect(fail).toHaveBeenCalledExactlyOnceWith('ai gateway 7003: user input error')

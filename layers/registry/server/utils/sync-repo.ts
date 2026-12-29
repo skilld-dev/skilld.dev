@@ -667,6 +667,14 @@ async function repoHasAdmittedSkills(db: D1Database, owner: string, repo: string
   return row?.admitted === 1
 }
 
+async function repositoryRejected(db: D1Database, owner: string, repo: string): Promise<boolean> {
+  const row = await db
+    .prepare(`SELECT 1 AS rejected FROM repository_admissions WHERE owner = LOWER(?) AND repo = LOWER(?) AND decision = 'rejected'`)
+    .bind(owner, repo)
+    .first<{ rejected: number }>()
+  return row?.rejected === 1
+}
+
 /**
  * Why a repository needs no content sync this hour, or null when it does.
  *
@@ -1009,6 +1017,13 @@ export async function syncRepo(
   const existingRepo = movedTo ? await loadExistingRepo(db, owner, repo) : requestedRepoRow
 
   const hasAdmittedSkills = await repoHasAdmittedSkills(db, owner, repo)
+  // Every path into the registry reaches this function. An owner's sign-in scan
+  // never meets the purpose gate, so the rejection has to hold here too.
+  if (!hasAdmittedSkills && await repositoryRejected(db, owner, repo)) {
+    stats.status = 'rejected'
+    stats.reason = 'repository_admission_rejected'
+    return stats
+  }
 
   const markUnchanged = async (status: 'skipped-tree-sha' | 'skipped-pushed-at'): Promise<SyncRepoStats> => {
     await db.batch(repoUnchangedStatements(db, { owner, repo, meta, repositoryId, checkedAt, ownerVerified: opts.ownerVerified === true, existing: existingRepo }))

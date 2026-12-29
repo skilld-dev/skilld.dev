@@ -12,6 +12,7 @@ Shared terms match the skilld CLI glossary (`skilld-dev/skilld/GLOSSARY.md`). Th
 | Agent | the user's tool | Agent 1—N Agent target | "your agent" |
 | Repository | GitHub | Repository 1—N Skill | "repository" |
 | repository purpose | `repository_purpose`, `layers/registry` | Repository 1—1 current machine finding, enforced by primary key | not shown |
+| repository admission | `repository_admissions`, `layers/registry` | Repository 1—1 current human decision, enforced by primary key | "waiting for review" while undecided |
 | Artifact | skilld.dev API | Skill commit 1—1 Artifact | not shown |
 | linked file | Artifact attestation | Artifact 1—N linked file | not shown |
 | symbolic link | Skill folder, `symbolic-links` check result | Skill folder 1—N symbolic link | not shown |
@@ -81,6 +82,18 @@ It grants no trust or search indexing. Existing Skills retain source refresh.
 **Never:** indexing repository, indexing report, repository quality, admission decision.
 
 **Casing:** lowercase in prose. Internal identifiers use `repositoryPurpose` or `repository_purpose`.
+
+### repository admission
+
+**Is:** a person's decision to admit or reject a Repository that its repository purpose holds.
+
+**Values:** `admitted`, `rejected`.
+
+**Use for:** letting a held Repository into the registry. It grants no trust tier and no search indexing.
+
+**Never:** approval, trust override, verification.
+
+**Casing:** lowercase in prose. Internal identifiers use `repositoryAdmission` or `repository_admissions`.
 
 ### Artifact
 

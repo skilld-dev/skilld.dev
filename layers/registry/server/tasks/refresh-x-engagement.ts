@@ -14,20 +14,8 @@ const CRON = '10 * * * *'
 /**
  * Re-read engagement on tracked posts so trending measures velocity.
  *
- * THIS IS THE TASK THAT COSTS MONEY. Discovery reads each post once via a
- * cursor; this one re-reads posts we already hold, so its spend is
- * (tracked posts x refreshes per post) and it is the only place where a
- * shorter interval means a larger bill.
- *
- * Three bounds, all adjustable, all logged on every run:
- *   - hourly cadence, matching DEFAULT_REFRESH_POLICY.hotIntervalSeconds
- *   - DEFAULT_MAX_POSTS_PER_RUN reads per run, a hard ceiling
- *   - tiering in planRefresh, which retires posts that are old or went nowhere
- *
- * At observed volume the steady state is roughly 250 hot and 400 warm posts,
- * which prices out near 7,600 reads/day, or about 11% of a 2,000,000/month
- * cap. `estimatedDailyReads` in the summary reports the live figure so drift
- * shows up in task output before it shows up on an invoice.
+ * The hourly task checks which linked posts are due. The refresh policy
+ * spaces out lookups and retires old posts before another paid read.
  *
  * The run offset (:10) keeps this off the same minute as sync-x-mentions,
  * which fires on the quarter hour.
@@ -89,8 +77,6 @@ export default defineScheduledTask({
         snapshotsPruned: result.snapshotsPruned,
         trackedHot: tiers.hot,
         trackedWarm: tiers.warm,
-        // Live cost projection. Compare against the monthly cap before
-        // shortening any interval in DEFAULT_REFRESH_POLICY.
         estimatedDailyReads: estimateDailyRefreshReads(tiers, DEFAULT_REFRESH_POLICY),
         error: result.error ? describeXError(result.error) : null,
         elapsedMs: Date.now() - startedAt,

@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer'
+import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getGithubJson } from '../../layers/registry/server/utils/github-client'
 
@@ -78,6 +80,125 @@ describe('getGithubJson', () => {
     expect(String(stored).length).toBeLessThan(JSON.stringify({ etag: treeEtag, body: treeBody }).length / 2)
     expect(JSON.parse(String(stored))).not.toHaveProperty('etag')
     expect(JSON.parse(String(stored))).not.toHaveProperty('body')
+  })
+
+  it.each([
+    { ref: treeBody.sha, large: true, hours: 6 },
+    { ref: treeBody.sha, large: false, hours: 168 },
+    { ref: `release-${treeBody.sha}`, large: true, hours: 168 },
+  ])('retains a tree at $ref for $hours hours when large is $large', async ({ ref, large, hours }) => {
+    const kv = memoryKv()
+    const put = vi.spyOn(kv, 'put')
+    const path = `/repos/nuxt/nuxt/git/trees/${ref}?recursive=1` as const
+    const body = large
+      ? { ...treeBody, tree: Array.from({ length: 40_000 }, (_, i) => ({ ...treeBody.tree[0], path: `packages/skills/example-${i}/SKILL.md` })) }
+      : treeBody
+    vi.stubGlobal('fetch', async () => Response.json(body, { headers: { etag: treeEtag } }))
+
+    await getGithubJson(path, { GITHUB_TOKEN: 'registry-token', KV_CACHE: kv })
+
+    expect(put).toHaveBeenCalledWith(`gh-etag:https://api.github.com${path}`, expect.any(String), { expirationTtl: hours * 60 * 60 })
+  })
+
+  it('keeps an oversized partial tree intact in one KV value and discards incomplete data before a 304', async () => {
+    const kv = memoryKv()
+    const put = vi.spyOn(kv, 'put')
+    const body = {
+      ...treeBody,
+      truncated: true,
+      url: 'https://api.github.com/repos/nuxt/nuxt/git/trees/main',
+      tree: Array.from({ length: 24_000 }, (_, i) => ({
+        path: `packages/日本語/skills/example-${i}/SKILL.md`,
+        sha: i.toString(16).padStart(40, '0'),
+        mode: '100644',
+        type: 'blob',
+        size: i,
+        url: `https://api.github.com/repos/nuxt/nuxt/git/blobs/${i}`,
+      })),
+    }
+    const seen: (string | null)[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const tag = new Headers(init.headers).get('if-none-match')
+      seen.push(tag)
+      return tag ? new Response(null, { status: 304 }) : Response.json(body, { headers: { etag: treeEtag } })
+    })
+    const bindings = { GITHUB_TOKEN: 'registry-token', KV_CACHE: kv }
+    const bytes = new TextEncoder().encode(JSON.stringify({ etag: treeEtag, body })).length
+    expect(bytes).toBeGreaterThan(4 * 1024 * 1024)
+    expect((await getGithubJson(treePath, bindings)).status).toBe(200)
+    const [key, stored, options] = put.mock.calls[0]!
+    expect(key).toBe(treeKey)
+    expect(options).toEqual({ expirationTtl: 7 * 24 * 60 * 60 })
+    expect(String(stored).length).toBeLessThan(bytes / 2)
+    const repeat = await getGithubJson(treePath, bindings)
+    expect(repeat.status).toBe(304)
+    expect(repeat.data).toEqual(body)
+    expect(put).toHaveBeenCalledOnce()
+
+    const entry = JSON.parse(String(stored))
+    const [header, first, second, ...rest] = entry.parts
+    for (const parts of [
+      entry.parts.slice(0, -1),
+      [header, second, first, ...rest],
+      [header, { ...first, bytes: 4 * 1024 * 1024 + 1 }, second, ...rest],
+    ]) {
+      await kv.put(treeKey, JSON.stringify({ ...entry, parts }))
+      expect((await getGithubJson(treePath, bindings)).status).toBe(200)
+    }
+    expect(seen).toEqual([null, treeEtag, null, null, null])
+  })
+
+  it('keeps a dense tree below 4 MiB readable by the original single-gzip reader', async () => {
+    const kv = memoryKv()
+    const body = { ...treeBody, tree: Array.from({ length: 16_384 }, (_, i) => ({ ...treeBody.tree[0], path: `skills/${i}` })) }
+    vi.stubGlobal('fetch', async () => Response.json(body, { headers: { etag: treeEtag } }))
+    await getGithubJson(treePath, { GITHUB_TOKEN: 'registry-token', KV_CACHE: kv })
+
+    const raw = JSON.stringify({ etag: treeEtag, body })
+    expect(raw.length).toBeLessThan(4 * 1024 * 1024)
+    const cached = await kv.get<{ _skilldCache: string, data: string }>(treeKey, 'json')
+    expect(cached?._skilldCache).toBe('skilld-github-tree-gzip-v1')
+    expect(gunzipSync(Buffer.from(cached!.data, 'base64')).toString()).toBe(raw)
+  })
+
+  it('compresses trees with fewer entries when long paths exceed 4 MiB', async () => {
+    const kv = memoryKv()
+    const body = {
+      ...treeBody,
+      tree: Array.from({ length: 6000 }, (_, i) => ({ ...treeBody.tree[0], path: `${'long/'.repeat(140)}${i}` })),
+    }
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => new Headers(init.headers).has('if-none-match')
+      ? new Response(null, { status: 304 })
+      : Response.json(body, { headers: { etag: treeEtag } }))
+    const bindings = { GITHUB_TOKEN: 'registry-token', KV_CACHE: kv }
+    await getGithubJson(treePath, bindings)
+    const raw = JSON.stringify({ etag: treeEtag, body })
+    expect(raw.length).toBeGreaterThan(4 * 1024 * 1024)
+    expect((await kv.get(treeKey))!.length).toBeLessThan(raw.length)
+    const response = await getGithubJson(treePath, bindings)
+    expect(response.status).toBe(304)
+    expect(response.data).toEqual(body)
+  })
+
+  it('separates the ETag and header when one group fits just below 4 MiB', async () => {
+    const kv = memoryKv()
+    const tree = Array.from({ length: 2048 }, (_, i) => ({ path: String(i), type: 'blob' }))
+    const remaining = 4 * 1024 * 1024 - 32 - JSON.stringify(tree).length
+    for (const entry of tree)
+      entry.path += 'a'.repeat(Math.floor(remaining / tree.length))
+    tree[0]!.path += 'b'.repeat(remaining % tree.length)
+    const body = { ...treeBody, tree }
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => new Headers(init.headers).has('if-none-match')
+      ? new Response(null, { status: 304 })
+      : Response.json(body, { headers: { etag: treeEtag } }))
+    const bindings = { GITHUB_TOKEN: 'registry-token', KV_CACHE: kv }
+    await getGithubJson(treePath, bindings)
+    const raw = JSON.stringify({ etag: treeEtag, body })
+    expect(raw.length).toBeGreaterThan(4 * 1024 * 1024)
+    expect((await kv.get(treeKey))!.length).toBeLessThan(raw.length)
+    const response = await getGithubJson(treePath, bindings)
+    expect(response.status).toBe(304)
+    expect(response.data).toEqual(body)
   })
 
   it('reads a legacy tree entry on 304 without rewriting it', async () => {
