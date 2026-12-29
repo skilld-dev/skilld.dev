@@ -201,18 +201,46 @@ describe('repository purpose', () => {
 })
 
 describe('purpose admission', () => {
+  const unknownRepository = { hasStoredSkills: false, humanEligible: false, ownerVerified: false }
+  const held = { _tag: 'held', reason: 'repository_purpose_review_required' }
+
+  function splitAnswer(probabilities: Record<'skill-pack' | 'software' | 'directory' | 'mirror' | 'uncertain', number>) {
+    const [choice] = Object.entries(probabilities).sort((a, b) => b[1] - a[1])[0]!
+    return {
+      name: 'purpose',
+      type: 'choice',
+      choice,
+      probabilities: Object.entries(probabilities).map(([value, probability]) => ({ value, probability })),
+    }
+  }
+
   it.each(['directory', 'mirror', 'uncertain'] as const)('holds new %s repositories without changing human admission', (purpose) => {
-    expect(decideRepositoryPurposeAdmission({ purpose, hasStoredSkills: false, humanEligible: false, ownerVerified: false }))
-      .toEqual({ _tag: 'held', reason: 'repository_purpose_review_required' })
+    expect(decideRepositoryPurposeAdmission({ answer: answer(purpose).answers[0], ...unknownRepository })).toEqual(held)
   })
 
   it.each(['software', 'skill-pack'] as const)('lets %s continue through the existing admission rules', (purpose) => {
-    expect(decideRepositoryPurposeAdmission({ purpose, hasStoredSkills: false, humanEligible: false, ownerVerified: false }))
-      .toEqual({ _tag: 'continue' })
+    expect(decideRepositoryPurposeAdmission({ answer: answer(purpose).answers[0], ...unknownRepository })).toEqual({ _tag: 'continue' })
+  })
+
+  it.each([
+    { 'skill-pack': 0.33, 'software': 0.62, 'directory': 0.02, 'mirror': 0.01, 'uncertain': 0.02 },
+    // 0.7 + 0.1 is 0.7999999999999999 in binary floating point.
+    { 'skill-pack': 0.1, 'software': 0.7, 'directory': 0.1, 'mirror': 0.05, 'uncertain': 0.05 },
+  ])('continues when software and skill-pack only split the confidence: %o', (probabilities) => {
+    expect(decideRepositoryPurposeAdmission({ answer: splitAnswer(probabilities), ...unknownRepository })).toEqual({ _tag: 'continue' })
+  })
+
+  it('holds a split answer that leaves real weight on a directory', () => {
+    const probabilities = { 'skill-pack': 0.12, 'software': 0.67, 'directory': 0.15, 'mirror': 0.03, 'uncertain': 0.03 }
+    expect(decideRepositoryPurposeAdmission({ answer: splitAnswer(probabilities), ...unknownRepository })).toEqual(held)
+  })
+
+  it('holds a repository without a model answer', () => {
+    expect(decideRepositoryPurposeAdmission({ answer: null, ...unknownRepository })).toEqual(held)
   })
 
   it.each(['hasStoredSkills', 'humanEligible', 'ownerVerified'] as const)('preserves %s source recovery', (signal) => {
-    expect(decideRepositoryPurposeAdmission({ purpose: 'directory', hasStoredSkills: false, humanEligible: false, ownerVerified: false, [signal]: true }))
+    expect(decideRepositoryPurposeAdmission({ answer: answer('directory').answers[0], ...unknownRepository, [signal]: true }))
       .toEqual({ _tag: 'continue' })
   })
 })

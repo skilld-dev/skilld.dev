@@ -19,9 +19,11 @@ The reason comes from the selected criterion or an explicit uncertainty rule. Je
 
 ## Admission
 
-New directory, mirror, and uncertain findings require human review before the ingestion reads all Skill contents.
+The gate adds the `software` and `skill-pack` probabilities of the stored `answer`.
+If the total is below 0.8, the Repository requires human review before the ingestion reads all Skill contents.
+An `uncertain` finding can pass, because an answer split between those two purposes needs no review.
 Existing Skills, eligible human decisions, named positive trust overrides, and verified Owners retain the existing admission path.
-Software and Skill-pack findings continue through the existing rules. They earn no new trust or SEO indexing.
+Repositories that pass continue through the existing rules. They earn no new trust or SEO indexing.
 The leaderboard review surface covers individual Owners with discovered inventory.
 Use the query below for held findings outside that surface, including organizations and new submissions.
 Do not edit a machine finding as approval.

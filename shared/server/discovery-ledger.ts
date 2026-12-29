@@ -668,6 +668,10 @@ export async function reconcileLedger(input: {
   // `submitted_at` is cleared so it stops reporting as stalled. Five
   // production rows sat `submitted` and alarmed nightly before this branch
   // existed.
+  //
+  // Only a failure since the last submission counts. Dead letters live for
+  // thirty days, so an older one would park a released row again before its
+  // new job ran.
   const heldPurpose = await input.db
     .prepare(
       `UPDATE discovery_ledger
@@ -677,6 +681,7 @@ export async function reconcileLedger(input: {
            SELECT 1 FROM failed_jobs f
            WHERE f.job_type = 'registry/repository-submission'
              AND f.exception LIKE '%repository_purpose_review_required%'
+             AND f.failed_at >= discovery_ledger.submitted_at
              AND LOWER(json_extract(f.payload, '$.owner')) = discovery_ledger.owner
              AND LOWER(json_extract(f.payload, '$.repo')) = discovery_ledger.repo
          )
@@ -716,6 +721,7 @@ export async function reconcileLedger(input: {
            SELECT 1 FROM failed_jobs f
            WHERE f.job_type = 'registry/repository-submission'
              AND f.exception LIKE '%AiGatewayError: 7005:%'
+             AND f.failed_at >= discovery_ledger.submitted_at
              AND LOWER(json_extract(f.payload, '$.owner')) = discovery_ledger.owner
              AND LOWER(json_extract(f.payload, '$.repo')) = discovery_ledger.repo
          )

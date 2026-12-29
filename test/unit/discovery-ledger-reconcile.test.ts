@@ -120,6 +120,21 @@ describe('reconcileLedger purpose hold', () => {
     expect(ledgerRow('late', 'winner').status).toBe('indexed')
   })
 
+  it.each([
+    ['heldPurpose', 'repository_purpose_review_required'],
+    ['retriedPurpose', 'AiGatewayError: 7005: Unified billing service unavailable'],
+  ] as const)('does not judge a resubmission by the older dead letter: %s', async (counter, exception) => {
+    queueTables()
+    seedSubmitted('antfu', 'skills-pack')
+    deadLetter('antfu', 'skills-pack', exception)
+    db().raw.prepare(`UPDATE discovery_ledger SET submitted_at = ?`).run(NOW - 60)
+
+    const result = await reconcileLedger({ db: db().db, now: NOW })
+
+    expect(result[counter]).toBe(0)
+    expect(ledgerRow('antfu', 'skills-pack')).toMatchObject({ status: 'submitted', held_reason: null })
+  })
+
   it('parks a purpose-held row once, not again on every later run', async () => {
     queueTables()
     seedSubmitted('antfu', 'skills-pack')
