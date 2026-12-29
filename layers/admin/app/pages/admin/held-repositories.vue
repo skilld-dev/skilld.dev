@@ -69,7 +69,7 @@ async function decide(repository: HeldRepository, decision: RepositoryAdmission[
 
   toast.add({
     title: decision === 'admitted' ? 'Repository admitted' : 'Repository rejected',
-    description: decision === 'admitted' ? `${key} is queued for indexing.` : `${key} will not be indexed.`,
+    description: decision === 'admitted' ? `${key} will be indexed in a few minutes.` : `${key} will not be indexed.`,
     color: 'success',
   })
   await refresh()

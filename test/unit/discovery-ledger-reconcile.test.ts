@@ -144,7 +144,7 @@ describe('reconcileLedger purpose hold', () => {
     seedSubmitted('antfu', 'skills-pack')
     deadLetter('antfu', 'skills-pack', 'repository_purpose_review_required')
     await reconcileLedger({ db: db().db, now: NOW })
-    db().raw.prepare(`INSERT INTO repository_admissions VALUES ('antfu', 'skills-pack', ?, 'Read the source.', 'human', ?)`).run(decision, NOW)
+    db().raw.prepare(`INSERT INTO repository_admissions (owner, repo, decision, reason, reviewed_by, reviewed_at) VALUES ('antfu', 'skills-pack', ?, 'Read the source.', 'human', ?)`).run(decision, NOW)
 
     const result = await reconcileLedger({ db: db().db, now: NOW + 900 })
 
@@ -158,7 +158,7 @@ describe('reconcileLedger purpose hold', () => {
     queueTables()
     seedSubmitted('antfu', 'skills-pack')
     deadLetter('antfu', 'skills-pack', 'repository_admission_rejected')
-    db().raw.prepare(`INSERT INTO repository_admissions VALUES ('antfu', 'skills-pack', 'rejected', 'A list of links.', 'human', ?)`).run(NOW - 86400)
+    db().raw.prepare(`INSERT INTO repository_admissions (owner, repo, decision, reason, reviewed_by, reviewed_at) VALUES ('antfu', 'skills-pack', 'rejected', 'A list of links.', 'human', ?)`).run(NOW - 86400)
 
     const result = await reconcileLedger({ db: db().db, now: NOW })
 

@@ -30,7 +30,7 @@ The requester sees that the Repository is waiting for review. The site offers no
 Decide held Repositories at `/admin/held-repositories`. Requests come before discoveries.
 The decision is one row in `repository_admissions`, with the reviewer, the reason, and the time.
 
-- **Admit** opens the gate for the whole Repository and queues it. It grants no trust tier, so it adds no search indexing and no place in the curated lists.
+- **Admit** opens the gate for the whole Repository. `sync-reviewed-skill-repos` queues it within five minutes. It grants no trust tier, so it adds no search indexing and no place in the curated lists.
 - **Reject** keeps the Repository out. The requester sees that a person decided not to index it.
 
 A rejection also stops a verified Owner's submission. It never removes Skills that are already indexed.

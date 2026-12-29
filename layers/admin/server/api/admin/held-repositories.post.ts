@@ -19,10 +19,7 @@ export default defineApiHandler({
   schema: input,
   handler: async ({ body, event, platform }) => {
     const admin = await requireAdmin(event)
-    await recordRepositoryAdmission({
-      db: platform.db,
-      env: platform.env as Cloudflare.Env & Record<string, unknown>,
-    }, { ...body, reviewedBy: admin.email }, Math.floor(Date.now() / 1000))
+    await recordRepositoryAdmission(platform.db, { ...body, reviewedBy: admin.email }, Math.floor(Date.now() / 1000))
     return { owner: body.owner, repo: body.repo, decision: body.decision }
   },
 })

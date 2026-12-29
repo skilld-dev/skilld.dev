@@ -1,6 +1,6 @@
 import type { SqliteD1 } from './helpers/d1-sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { listHeldRepositories, recordRepositoryAdmission } from '../../layers/registry/server/utils/repository-admission'
+import { listHeldRepositories, queueAdmittedRepositories, recordRepositoryAdmission } from '../../layers/registry/server/utils/repository-admission'
 import { checkRepositoryPurposeAdmission } from '../../layers/registry/server/utils/repository-purpose-effect'
 import { allMigrations, createSqliteD1 } from './helpers/d1-sqlite'
 
@@ -16,6 +16,8 @@ let sqlite: SqliteD1
 beforeEach(() => {
   jobs.enqueueRegistryRepoJob.mockClear()
   sqlite = createSqliteD1(allMigrations())
+  // A migration records real decisions.
+  sqlite.raw.exec('DELETE FROM repository_admissions')
 })
 afterEach(() => sqlite.close())
 
@@ -63,13 +65,21 @@ describe('listHeldRepositories', () => {
     })
   })
 
+  it('counts a Repository the inventory crawl found as discovered', async () => {
+    seedFinding('crawled')
+    sqlite.raw.exec(`INSERT INTO discovery_candidates (owner, repo, source, first_discovered_at, last_discovered_at) VALUES ('acme', 'crawled', 'historical_inventory', 1, 1)`)
+
+    const held = await listHeldRepositories(sqlite.db, 10)
+    expect(held.repositories).toMatchObject([{ repo: 'crawled', requested: false }])
+  })
+
   it('leaves out Repositories that need no decision', async () => {
     seedFinding('passes-the-gate', { answer: answer(0.1, 0.6) })
     seedFinding('indexed')
     seedFinding('decided')
     seedFinding('waiting')
     sqlite.raw.exec(`INSERT INTO skills (owner, repo, name, slug, display_name) VALUES ('acme', 'indexed', 's', 'acme/s', 'S')`)
-    await recordRepositoryAdmission({ db: sqlite.db, env }, { owner: 'acme', repo: 'decided', decision: 'rejected', reason: 'A list of links.', reviewedBy: 'human' }, NOW)
+    await recordRepositoryAdmission(sqlite.db, { owner: 'acme', repo: 'decided', decision: 'rejected', reason: 'A list of links.', reviewedBy: 'human' }, NOW)
 
     const held = await listHeldRepositories(sqlite.db, 10)
     expect(held.repositories.map(entry => entry.repo)).toEqual(['waiting'])
@@ -95,7 +105,7 @@ describe('listHeldRepositories', () => {
 
 describe('recordRepositoryAdmission', () => {
   const decide = (decision: 'admitted' | 'rejected') => recordRepositoryAdmission(
-    { db: sqlite.db, env },
+    sqlite.db,
     { owner: 'acme', repo: 'skills', decision, reason: 'Reviewed the source.', reviewedBy: 'human' },
     NOW,
   )
@@ -105,11 +115,10 @@ describe('recordRepositoryAdmission', () => {
       .then(result => ({ result, classified: classify.mock.calls.length }))
   }
 
-  it('opens the gate for an admitted Repository, queues it, and grants no trust', async () => {
+  it('opens the gate for an admitted Repository and grants no trust', async () => {
     await decide('admitted')
 
     expect(await gate()).toEqual({ result: { _tag: 'continue' }, classified: 0 })
-    expect(jobs.enqueueRegistryRepoJob).toHaveBeenCalledWith(env, { operation: 'submit', owner: 'acme', repo: 'skills' })
     expect(sqlite.raw.prepare(`SELECT COUNT(*) AS n FROM repo_trust_overrides WHERE owner = 'acme'`).get()).toEqual({ n: 0 })
   })
 
@@ -119,7 +128,6 @@ describe('recordRepositoryAdmission', () => {
     const refused = { result: { _tag: 'held', reason: 'repository_admission_rejected' }, classified: 0 }
     expect(await gate()).toEqual(refused)
     expect(await gate(true)).toEqual(refused)
-    expect(jobs.enqueueRegistryRepoJob).not.toHaveBeenCalled()
   })
 
   it('lets a later decision replace an earlier one', async () => {
@@ -127,5 +135,40 @@ describe('recordRepositoryAdmission', () => {
     await decide('admitted')
 
     expect((await gate()).result).toEqual({ _tag: 'continue' })
+  })
+})
+
+describe('queueAdmittedRepositories', () => {
+  const platform = () => ({ db: sqlite.db, env })
+  const decide = (repo: string, decision: 'admitted' | 'rejected', now = NOW) => recordRepositoryAdmission(
+    sqlite.db,
+    { owner: 'acme', repo, decision, reason: 'Reviewed the source.', reviewedBy: 'human' },
+    now,
+  )
+
+  it('queues each admitted Repository once, and never a rejected one', async () => {
+    await decide('skills', 'admitted')
+    await decide('links', 'rejected')
+
+    expect(await queueAdmittedRepositories(platform(), NOW)).toBe(1)
+    expect(await queueAdmittedRepositories(platform(), NOW + 300)).toBe(0)
+    expect(jobs.enqueueRegistryRepoJob.mock.calls).toEqual([[env, { operation: 'submit', owner: 'acme', repo: 'skills' }]])
+  })
+
+  it('retries an admission whose job could not be queued', async () => {
+    await decide('skills', 'admitted')
+    jobs.enqueueRegistryRepoJob.mockRejectedValueOnce(new Error('queue unavailable'))
+
+    await expect(queueAdmittedRepositories(platform(), NOW)).rejects.toThrow('queue unavailable')
+    expect(await queueAdmittedRepositories(platform(), NOW + 300)).toBe(1)
+  })
+
+  it('queues a Repository again after a new admission', async () => {
+    await decide('skills', 'admitted')
+    await queueAdmittedRepositories(platform(), NOW)
+    await decide('skills', 'rejected', NOW + 10)
+    await decide('skills', 'admitted', NOW + 20)
+
+    expect(await queueAdmittedRepositories(platform(), NOW + 300)).toBe(1)
   })
 })

@@ -7,7 +7,7 @@ export interface HeldRepository extends RepositoryIdentity {
   skillCount: number | null
   /** What the model leaned towards, and how strongly. Null when it never ran. */
   lean: { purpose: string, probability: number } | null
-  /** Somebody asked for this Repository. The rest came from discovery. */
+  /** No crawler found this Repository, so somebody asked for it. */
   requested: boolean
   evaluatedAt: number
 }
@@ -43,6 +43,8 @@ export async function listHeldRepositories(
       NOT EXISTS (
         SELECT 1 FROM discovery_ledger l
         WHERE l.source IN ('x', 'hn', 'bsky') AND l.owner = p.owner AND l.repo = p.repo
+      ) AND NOT EXISTS (
+        SELECT 1 FROM discovery_candidates c WHERE c.owner = p.owner AND c.repo = p.repo
       ) AS requested
     FROM repository_purpose p
     WHERE p.purpose IN ('directory', 'mirror', 'uncertain')
@@ -91,24 +93,48 @@ function choiceProbability(answer: { choice: string, probabilities: unknown }): 
 }
 
 /**
- * Store the decision, then index an admitted Repository. The decision is stored
- * first, because the job reads it. Discovery rows follow in `reconcileLedger`.
+ * Store the decision. `queueAdmittedRepositories` starts the index job, and
+ * `reconcileLedger` moves the discovery rows.
  */
 export async function recordRepositoryAdmission(
-  platform: { db: D1Database, env: Cloudflare.Env & Record<string, unknown> },
+  db: D1Database,
   input: RepositoryAdmission,
   now: number,
 ): Promise<void> {
-  await platform.db.prepare(`
+  await db.prepare(`
     INSERT INTO repository_admissions (owner, repo, decision, reason, reviewed_by, reviewed_at)
     VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(owner, repo) DO UPDATE SET
       decision = excluded.decision,
       reason = excluded.reason,
       reviewed_by = excluded.reviewed_by,
-      reviewed_at = excluded.reviewed_at
+      reviewed_at = excluded.reviewed_at,
+      queued_at = NULL
   `).bind(input.owner, input.repo, input.decision, input.reason, input.reviewedBy, now).run()
+}
 
-  if (input.decision === 'admitted')
-    await enqueueRegistryRepoJob(platform.env, { operation: 'submit', owner: input.owner, repo: input.repo })
+const ADMISSION_BATCH_SIZE = 25
+
+/**
+ * Queue one index job per admitted Repository that has none yet. A row is
+ * marked only after its job is queued, so a failed run retries it.
+ */
+export async function queueAdmittedRepositories(
+  platform: { db: D1Database, env: Cloudflare.Env & Record<string, unknown> },
+  now: number,
+): Promise<number> {
+  const waiting = await platform.db.prepare(`
+    SELECT owner, repo FROM repository_admissions
+    WHERE decision = 'admitted' AND queued_at IS NULL
+    ORDER BY reviewed_at, owner, repo
+    LIMIT ?
+  `).bind(ADMISSION_BATCH_SIZE).all<RepositoryIdentity>()
+
+  for (const { owner, repo } of waiting.results) {
+    await enqueueRegistryRepoJob(platform.env, { operation: 'submit', owner, repo })
+    await platform.db.prepare(`UPDATE repository_admissions SET queued_at = ? WHERE owner = ? AND repo = ?`)
+      .bind(now, owner, repo)
+      .run()
+  }
+  return waiting.results.length
 }
