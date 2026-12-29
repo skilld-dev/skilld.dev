@@ -219,5 +219,5 @@ export async function checkRepositoryPurposeAdmission(
     return { _tag: 'held' as const, reason: `repo fetch ${finding.status}` }
   if (finding._tag === 'input_rejected')
     return { _tag: 'held' as const, reason: finding.reason }
-  return decideRepositoryPurposeAdmission({ purpose: finding.purpose, hasStoredSkills: false, humanEligible: false, ownerVerified: false })
+  return decideRepositoryPurposeAdmission({ answer: finding.answer, hasStoredSkills: false, humanEligible: false, ownerVerified: false })
 }
