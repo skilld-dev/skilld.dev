@@ -1,12 +1,14 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { edgeCache } from '@harlan-zw/nuxt-cloudflare/cache'
+import { addServerImports } from 'nuxt/kit'
 import { unpublishedAgentPaths } from './layers/marketing/app/utils/agent-pages.ts'
 import { frozenNoindexPaths, isPageAdmitted } from './layers/marketing/app/utils/page-admissions.ts'
 import pkg from './package.json' with { type: 'json' }
 import { dependencyPluginCompat } from './scripts/lib/dependency-plugin-compat.ts'
 import { withBuildAssetMissFallthrough } from './scripts/lib/static-asset-fallthrough.ts'
 import { externalCheckin } from './shared/checkin-external.ts'
+import { disableEntryDynamicPrefetch, limitPreloadToEagerChunks } from './shared/deferred-prefetch.ts'
 import { iconifyCollections } from './shared/icon-collections.ts'
 import { REGISTRY_SKILL } from './shared/llms-txt.ts'
 import { SENTRY_DSN, sentryRelease, sentryReportingEnabled } from './shared/sentry.ts'
@@ -47,6 +49,10 @@ export default defineNuxtConfig({
   extends: ['./layers/admin', './layers/artifact-delivery', './layers/identity', './layers/registry', './layers/marketing', './layers/mcp'],
 
   hooks: {
+    'build:manifest': (manifest) => {
+      disableEntryDynamicPrefetch(manifest)
+      limitPreloadToEagerChunks(manifest)
+    },
     'nitro:config': (nitroConfig) => {
       // Cloudflare serves existing files before the Worker. Let misses enter
       // Nitro so its build-asset route can return a non-cacheable 404.
@@ -76,6 +82,11 @@ export default defineNuxtConfig({
   },
 
   modules: [
+    () => {
+      // These handlers use H3 event extensions and the Cloudflare platform context.
+      addServerImports(['defineEventHandler', 'readBody', 'getQuery', 'getRouterParam', 'getRouterParams', 'getCookie', 'getRequestURL', 'setResponseStatus'].map(name => ({ name, from: 'nitro/h3', priority: 20 })))
+      addServerImports({ name: 'defineCachedHandler', as: 'defineCachedEventHandler', from: 'nitro/cache', priority: 20 })
+    },
     '@harlan-zw/nuxt-checkin',
     '@harlan-zw/nuxt-cf-jobs',
     '@harlan-zw/nuxt-cloudflare',
@@ -127,8 +138,12 @@ export default defineNuxtConfig({
       'batch.count',
       'cache.ageSeconds',
       'cache.key',
+      'cache.rawBytes',
       'cache.readFailed',
       'cache.servedStale',
+      'cache.source',
+      'cache.storedBytes',
+      'cache.ttlSeconds',
       'cache.writeFailed',
       'eligible.count',
       'error.count',
@@ -507,6 +522,8 @@ export default defineNuxtConfig({
       { route: '/**', middleware: true, handler: '~~/server/handlers/content-negotiation.ts' },
     ],
     alias: {
+      // Worker builds use Web Crypto. The package only declares node and browser conditions.
+      'pkce-challenge': fileURLToPath(new URL('./node_modules/pkce-challenge/dist/index.browser.js', import.meta.url)),
       // Cloudflare's ASSETS binding is authoritative in production and local
       // Wrangler preview. Avoid parsing Nitro's per-file public asset table in
       // every new isolate.
@@ -644,20 +661,18 @@ export default defineNuxtConfig({
     // cookie read, and fed by the same feeds, so the same lifetimes hold. A
     // render measured 300 to 480 ms to first byte from Sydney on 2026-10-01.
     '/': edgeCache({ maxAge: 60, staleWhileRevalidate: 3600 }),
-    // Skill pages, rendered signed out like the board; likes and the session
-    // load in the browser. A Skill only changes when a sync lands, so 300s
-    // fresh. A render measured 0.3 to 2.7 s to first byte from Sydney on
-    // 2026-10-01. nuxt-cloudflare refuses to store any non-200, so a 404 or a
-    // 503 from a D1 blip never reaches the cache.
+    // Public GitHub pages render signed out. Likes and the session load in the browser.
+    // Repeated crawls can reuse a render for 30 minutes. Shorten the stale window
+    // to 35 minutes so the maximum age remains 65 minutes. Only 200s are cached.
     //
     // Owner and repository hubs render signed out and vary on User-Agent for
     // crawler renders. Nitro 3 matches the hub segments explicitly.
     // File deep links (`/gh/o/r/s/-/...`) also render signed out without
     // bot-specific branches; `skill-file-page.ts` sets `Vary: Host`.
-    '/gh/:owner': edgeCache({ maxAge: 300, staleWhileRevalidate: 3600 }),
-    '/gh/:owner/:repo': edgeCache({ maxAge: 300, staleWhileRevalidate: 3600 }),
-    '/gh/:owner/:repo/:name': edgeCache({ maxAge: 300, staleWhileRevalidate: 3600 }),
-    '/gh/:owner/:repo/:name/-/**': edgeCache({ maxAge: 300, staleWhileRevalidate: 3600 }),
+    '/gh/:owner': edgeCache({ maxAge: 1800, staleWhileRevalidate: 2100 }),
+    '/gh/:owner/:repo': edgeCache({ maxAge: 1800, staleWhileRevalidate: 2100 }),
+    '/gh/:owner/:repo/:name': edgeCache({ maxAge: 1800, staleWhileRevalidate: 2100 }),
+    '/gh/:owner/:repo/:name/-/**': edgeCache({ maxAge: 1800, staleWhileRevalidate: 2100 }),
     // Raw markdown and the typeahead index deliberately keep browser caching
     // too: both are large, identical for everyone, and only change when the
     // registry does.
@@ -692,58 +707,58 @@ export default defineNuxtConfig({
         'cloudflare-cdn-cache-control': 'private, no-store',
       },
     } as any,
-    '/collections': { redirect: { to: '/community', statusCode: 301 } } as any,
+    '/collections': { redirect: { to: '/community', status: 301 } },
     // 2026-08-22: `_WeeklyBand.vue` and `_FrameworkSkillsDirectory.vue` were
     // component files living inside pages/ dirs, so Nuxt made them routes:
     // empty shells, indexable, listed in the sitemap. The components moved to
     // components/ dirs; these catch any URL Google already crawled.
-    '/_WeeklyBand': { redirect: { to: '/', statusCode: 301 } } as any,
-    '/frameworks/_FrameworkSkillsDirectory': { redirect: { to: '/frameworks/vue', statusCode: 301 } } as any,
+    '/_WeeklyBand': { redirect: { to: '/', status: 301 } },
+    '/frameworks/_FrameworkSkillsDirectory': { redirect: { to: '/frameworks/vue', status: 301 } },
     // 2026-09-01: same shape. `_GithubBadgePreview.vue` sits beside the brand
     // kit page and Nuxt made it a route. The page went indexable today, so the
     // empty sibling redirects instead of shipping next to it.
-    '/brand-kit/_GithubBadgePreview': { redirect: { to: '/brand-kit/github-badge', statusCode: 301 } } as any,
+    '/brand-kit/_GithubBadgePreview': { redirect: { to: '/brand-kit/github-badge', status: 301 } },
     // 2026-08-22: llms-full.txt inlined every page's markdown into one 28.5 MB
     // file; agents truncate or time out on it. llms.txt is now a root index
     // with one nested file per sitemap, and nothing links llms-full.txt. The
     // redirect keeps old bookmarks working.
-    '/llms-full.txt': { redirect: { to: '/llms.txt', statusCode: 302 } } as any,
+    '/llms-full.txt': { redirect: { to: '/llms.txt', status: 302 } },
     // The printed native install commands. `CLI_INSTALL_SCRIPTS` says why each is a 302.
-    '/install.sh': { redirect: { to: CLI_INSTALL_SCRIPTS['/install.sh'], statusCode: 302 } } as any,
-    '/install.ps1': { redirect: { to: CLI_INSTALL_SCRIPTS['/install.ps1'], statusCode: 302 } } as any,
+    '/install.sh': { redirect: { to: CLI_INSTALL_SCRIPTS['/install.sh'], status: 302 } },
+    '/install.ps1': { redirect: { to: CLI_INSTALL_SCRIPTS['/install.ps1'], status: 302 } },
     // `/gh` has no index page: owner hubs live at `/gh/<owner>`. It 404'd while
     // `/orgs` 301'd straight into it, so every legacy orgs-index link dead-ended
     // on a redirect chain. `/community` is the browsable owner surface.
-    '/gh': { redirect: { to: '/community', statusCode: 301 } } as any,
+    '/gh': { redirect: { to: '/community', status: 301 } },
     // Never a route here, but linked as one: atstore.fyi points at `/explore`
     // with the anchor "Explore", and it is the only dofollow inbound link from
     // a ranked domain. `/skills` is what that link was reaching for.
-    '/explore': { redirect: { to: '/skills', statusCode: 301 } } as any,
+    '/explore': { redirect: { to: '/skills', status: 301 } },
     // 2026-08-12 category rework: the verb-shaped cluster slugs were renamed to
     // the domain nouns people actually search. Search Console showed 4 clicks
     // across 3 months, so nothing ranked here, but the old URLs shipped in the
     // homepage grid and the tag redirect map, so they keep resolving.
-    '/skills/plan': { redirect: { to: '/skills/planning', statusCode: 301 } } as any,
-    '/skills/master-agent': { redirect: { to: '/skills/context-engineering', statusCode: 301 } } as any,
+    '/skills/plan': { redirect: { to: '/skills/planning', status: 301 } },
+    '/skills/master-agent': { redirect: { to: '/skills/context-engineering', status: 301 } },
     // Points at the live target directly: `writing` retired into `anti-slop`
     // on 2026-08-22, and a chain of two 301s reads as neglect.
-    '/skills/docs': { redirect: { to: '/skills/anti-slop', statusCode: 301 } } as any,
-    '/skills/review': { redirect: { to: '/skills/code-review', statusCode: 301 } } as any,
-    '/skills/debug': { redirect: { to: '/skills/testing', statusCode: 301 } } as any,
-    '/skills/ship': { redirect: { to: '/skills/devops', statusCode: 301 } } as any,
+    '/skills/docs': { redirect: { to: '/skills/anti-slop', status: 301 } },
+    '/skills/review': { redirect: { to: '/skills/code-review', status: 301 } },
+    '/skills/debug': { redirect: { to: '/skills/testing', status: 301 } },
+    '/skills/ship': { redirect: { to: '/skills/devops', status: 301 } },
     // 2026-08-13 cull: 16 categories to 12. `debugging` and `browser-automation`
     // were absorbed by the track that already answers the same question;
     // `marketing` had no successor, so it lands on the index. `research` came
     // back as a track on 2026-09-04, so its redirect went with it.
-    '/skills/debugging': { redirect: { to: '/skills/testing', statusCode: 301 } } as any,
-    '/skills/browser-automation': { redirect: { to: '/skills/context-engineering', statusCode: 301 } } as any,
-    '/skills/marketing': { redirect: { to: '/skills', statusCode: 301 } } as any,
+    '/skills/debugging': { redirect: { to: '/skills/testing', status: 301 } },
+    '/skills/browser-automation': { redirect: { to: '/skills/context-engineering', status: 301 } },
+    '/skills/marketing': { redirect: { to: '/skills', status: 301 } },
     // 2026-09-04: Security and auth joined Backend and data. Both covered auth,
     // and one combined track keeps the homepage grid to three rows.
-    '/skills/security': { redirect: { to: '/skills/backend-data', statusCode: 301 } } as any,
+    '/skills/security': { redirect: { to: '/skills/backend-data', status: 301 } },
     // 2026-08-22: `writing` retired into `anti-slop`, same audience with the
     // anti-slop anchor replacing the generic one.
-    '/skills/writing': { redirect: { to: '/skills/anti-slop', statusCode: 301 } } as any,
+    '/skills/writing': { redirect: { to: '/skills/anti-slop', status: 301 } },
     // 2026-08-15: the leaderboard became the `all` range of the trending board,
     // so one page now answers "what is moving" and "what is biggest". The
     // range inherits the leaderboard's title and description verbatim, which is
@@ -757,27 +772,27 @@ export default defineNuxtConfig({
     // a 404, and a real page carries its own canonical. Old leaderboard pages 2
     // to 5 therefore 404 unless the list truly has that page. Only page 1 ever
     // ranked, and it canonicalises to the bare `?range=all`.
-    '/skills/leaderboard': { redirect: { to: '/skills/trending?range=all', statusCode: 301 } } as any,
+    '/skills/leaderboard': { redirect: { to: '/skills/trending?range=all', status: 301 } },
     // Harlan's curated collections merged into the category pages, so each
     // retired collection URL points at the page that absorbed it rather than
     // 404ing. `vue-nuxt` and `react` went to the framework pages that already
     // own those queries. The 2026-09-30 retirements (`apple-apps`, `knowledge-workspace`)
     // and the noindex `-stack` trio live in shared/retired-collections.ts.
-    '/@harlan-zw/design-engineering-essentials': { redirect: { to: '/skills/design', statusCode: 301 } } as any,
-    '/@harlan-zw/frontend-design': { redirect: { to: '/skills/design', statusCode: 301 } } as any,
-    '/@harlan-zw/essentials': { redirect: { to: '/skills/coding', statusCode: 301 } } as any,
-    '/@harlan-zw/codebase-architecture': { redirect: { to: '/skills/planning', statusCode: 301 } } as any,
-    '/@harlan-zw/agent-workflow': { redirect: { to: '/skills/context-engineering', statusCode: 301 } } as any,
-    '/@harlan-zw/agent-building': { redirect: { to: '/skills/context-engineering', statusCode: 301 } } as any,
-    '/@harlan-zw/code-review': { redirect: { to: '/skills/code-review', statusCode: 301 } } as any,
-    '/@harlan-zw/web-quality': { redirect: { to: '/skills/performance', statusCode: 301 } } as any,
-    '/@harlan-zw/backend-data': { redirect: { to: '/skills/backend-data', statusCode: 301 } } as any,
-    '/@harlan-zw/browser-automation': { redirect: { to: '/skills/context-engineering', statusCode: 301 } } as any,
-    '/@harlan-zw/vue-nuxt': { redirect: { to: '/frameworks/vue', statusCode: 301 } } as any,
-    '/@harlan-zw/react': { redirect: { to: '/frameworks/react', statusCode: 301 } } as any,
+    '/@harlan-zw/design-engineering-essentials': { redirect: { to: '/skills/design', status: 301 } },
+    '/@harlan-zw/frontend-design': { redirect: { to: '/skills/design', status: 301 } },
+    '/@harlan-zw/essentials': { redirect: { to: '/skills/coding', status: 301 } },
+    '/@harlan-zw/codebase-architecture': { redirect: { to: '/skills/planning', status: 301 } },
+    '/@harlan-zw/agent-workflow': { redirect: { to: '/skills/context-engineering', status: 301 } },
+    '/@harlan-zw/agent-building': { redirect: { to: '/skills/context-engineering', status: 301 } },
+    '/@harlan-zw/code-review': { redirect: { to: '/skills/code-review', status: 301 } },
+    '/@harlan-zw/web-quality': { redirect: { to: '/skills/performance', status: 301 } },
+    '/@harlan-zw/backend-data': { redirect: { to: '/skills/backend-data', status: 301 } },
+    '/@harlan-zw/browser-automation': { redirect: { to: '/skills/context-engineering', status: 301 } },
+    '/@harlan-zw/vue-nuxt': { redirect: { to: '/frameworks/vue', status: 301 } },
+    '/@harlan-zw/react': { redirect: { to: '/frameworks/react', status: 301 } },
     // `/alt` was the noindex prototype of the homepage it became on
     // 2026-09-04. Anyone holding the link lands on the real page.
-    '/alt': { redirect: { to: '/', statusCode: 301 } } as any,
+    '/alt': { redirect: { to: '/', status: 301 } },
     '/_nuxt/v2/**': {
       headers: {
         'cache-control': 'public, max-age=31536000, immutable',
@@ -802,18 +817,17 @@ export default defineNuxtConfig({
     '/auth/**': { robots: false } as any,
   },
 
-  future: {
-    compatibilityVersion: 5,
-  },
-
-  nitroLegacy: true,
+  nitroLegacy: { h3: false },
 
   experimental: {
-    // compatibilityVersion 5 turns h3 and nitropack server auto-imports off.
-    // Server code still uses these auto-imports while moving to explicit imports.
-    nitroAutoImports: true,
+    early404: false,
+    // Nuxt 5 builds the client and the server at the same time, through one
+    // shared instance of Vite's CSS plugin. That plugin keeps one stylesheet
+    // per file, so one build could read the `main.css` the other had written.
+    // Its asset IDs are unknown there, and the deploy build failed with
+    // "Unable to get file name for unknown file".
+    parallelBuild: false,
     checkOutdatedBuildInterval: 5 * 60 * 1000,
-    viteEnvironmentApi: false,
   },
 
   vite: {

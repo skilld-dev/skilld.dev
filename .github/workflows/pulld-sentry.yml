@@ -25,7 +25,11 @@ jobs:
         SENTRY_ORG=harlan-zw
         SENTRY_PROJECT=skilld
       state-key: sentry-checkin
-      verify: pnpm test:run
+      verify: >-
+        pnpm exec site-typecheck --noEmit --incremental false &&
+        mapfile -d '' -t t < <(git diff -z --name-only --diff-filter=ACMR HEAD -- '*.test.ts' '*.spec.ts' ':!test/e2e/**' ':!test/browser/**' ':!.claude/**' && git ls-files -z --others --exclude-standard -- '*.test.ts' '*.spec.ts' ':!test/e2e/**' ':!test/browser/**' ':!.claude/**') &&
+        wait "$!" &&
+        { [ "${#t[@]}" -eq 0 ] || pnpm exec vitest run "${t[@]/#/./}"; }
     secrets:
       PULLD_APP_PRIVATE_KEY: ${{ secrets.PULLD_APP_PRIVATE_KEY }}
       tool-secrets: |

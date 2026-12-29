@@ -98,6 +98,14 @@ describe('d1 migration bootstrap', () => {
       ).pluck().get()).toContain('WHERE finished_at IS NULL')
       expect(sqlite.prepare(
         `SELECT sql FROM sqlite_schema
+         WHERE type = 'index' AND name = 'idx_jobs_pending_settlement'`,
+      ).pluck().get()).toContain(`json_extract(payload, '$._cfJobsSettlement.done') = 0`)
+      expect(sqlite.prepare(
+        `SELECT sql FROM sqlite_schema
+         WHERE type = 'index' AND name = 'idx_failed_jobs_pending_settlement'`,
+      ).pluck().get()).toContain(`json_extract(payload, '$._cfJobsSettlement.done') = 0`)
+      expect(sqlite.prepare(
+        `SELECT sql FROM sqlite_schema
          WHERE type = 'index' AND name = 'idx_jobs_batch'`,
       ).pluck().get()).toContain('WHERE batch_id IS NOT NULL')
       expect(sqlite.prepare(

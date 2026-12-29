@@ -1,12 +1,14 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { readBoundedResponseText, runCheckCommand } from '@harlan-zw/nuxt-checkin/external'
-import { ANALYTICS_ACCOUNT_TAG, buildCopyQuery, buildCopyTotalsQuery, buildWorkersQuery, collectWorkflowRuns, parseAnalyticsEngineResponse, parseWorkersResponse, parseWorkflowName, parseWorkflowScope, runListArgs, summarizeCopies, summarizeWorkflowRuns, workersWindow } from './observability.mjs'
+import { REGISTRY_JOB_DECISION_SQL } from '../../shared/server/registry-job-decisions.ts'
+import { readCheckinGitHubSnapshot } from './github-snapshot.ts'
+import { ANALYTICS_ACCOUNT_TAG, buildCopyQuery, buildCopyTotalsQuery, buildWorkersQuery, collectWorkflowRuns, parseAnalyticsEngineResponse, parseD1Response, parseDeploymentsResponse, parseWorkersResponse, parseWorkflowName, parseWorkflowScope, runListArgs, summarizeCopies, summarizeWorkflowRuns, workersWindow } from './observability.mjs'
 import { buildSignupQuery, summarizeSignupEvents } from './signup-analytics.ts'
 
-const resources = Object.fromEntries(['github-auth', 'production-ref', 'git', 'deploy', 'ci', 'd1', 'workers', 'analytics'].map(key => [key, {}]))
+const resources = Object.fromEntries(['github-auth', 'github-snapshot', 'production-ref', 'git', 'deploy', 'ci', 'd1', 'workers', 'analytics'].map(key => [key, {}]))
 
 function collect(context, key, load) {
   return context.collect(resources[key], `skilld.${key}`, async signal => ({ value: await load({ ...context, signal }) }))
@@ -58,6 +60,36 @@ function cloudflare(context, args) {
   const binary = join(context.rootDir, 'node_modules/.bin/cf')
   return run({ ...context, rootDir: context.env.HOME || homedir(), env: { ...context.env, CLOUDFLARE_ACCOUNT_ID: ANALYTICS_ACCOUNT_TAG } }, binary, args)
 }
+function collectGitHubSnapshot(context) {
+  return collect(context, 'github-snapshot', async context => readCheckinGitHubSnapshot(context.now, context.env))
+}
+
+function isStagedPulldCheckout(context) {
+  return context.env.PULLD_GITHUB_RUNS_SNAPSHOT_PATH !== undefined && !existsSync(join(context.rootDir, '.git'))
+}
+
+function uniqueTokens(values) {
+  return values
+    .map(value => typeof value === 'string' ? value.trim() : '')
+    .filter((value, index, all) => value.length > 0 && all.indexOf(value) === index)
+}
+
+async function listWorkerDeployments(context) {
+  const token = uniqueTokens([context.env.CLOUDFLARE_API_TOKEN, context.env.CF_API_TOKEN])[0]
+  if (!token)
+    return JSON.parse(await cloudflare(context, ['workers', 'deployments', 'list', '--worker', PRODUCTION_WORKER])).deployments
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ANALYTICS_ACCOUNT_TAG}/workers/scripts/${PRODUCTION_WORKER}/deployments`, {
+    method: 'GET',
+    redirect: 'error',
+    signal: context.signal,
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const parsed = parseDeploymentsResponse(response.status, await readBoundedResponseText(response, 2_097_152))
+  if (parsed._tag === 'Err')
+    throw new Error(parsed.reason)
+  return parsed.deployments
+}
+
 export function collectProduction(context) {
   return collect(context, 'production-ref', async (context) => {
     await run(context, 'git', ['fetch', 'origin', 'main'])
@@ -66,6 +98,21 @@ export function collectProduction(context) {
 }
 export function collectGit(context) {
   return collect(context, 'git', async (context) => {
+    if (isStagedPulldCheckout(context)) {
+      const snapshot = await collectGitHubSnapshot(context)
+      if (snapshot._tag !== 'Available')
+        throw new Error(snapshot._tag === 'Unavailable' ? snapshot.reason : 'Pulld GitHub workflow runs snapshot is unavailable.')
+      const head = snapshot.branchHeadSha ?? snapshot.runs[0]?.headSha ?? null
+      if (!head)
+        throw new Error('Main branch head SHA is unavailable in the Pulld GitHub snapshot.')
+      return {
+        branch: 'main',
+        head,
+        dirtyFiles: [],
+        commitsSinceLastRun: [],
+        productionRef: { ref: 'origin/main', source: 'pulld-snapshot', headSha: head },
+      }
+    }
     const production = await collectProduction(context)
     const commits = (await run(context, 'git', ['log', `--since=${context.since.toISOString()}`, '--pretty=format:%H%x09%aI%x09%s'])).split('\n').filter(Boolean).map((line) => {
       const [sha, authoredAt, ...subject] = line.split('\t')
@@ -76,11 +123,26 @@ export function collectGit(context) {
 }
 export function collectDeploy(context) {
   return collect(context, 'deploy', async (context) => {
-    const production = await collectProduction(context)
-    const { deployments } = JSON.parse(await cloudflare(context, ['workers', 'deployments', 'list', '--worker', PRODUCTION_WORKER]))
+    const staged = isStagedPulldCheckout(context)
+    const production = staged ? null : await collectProduction(context)
+    const deployments = await listWorkerDeployments(context)
     const latest = [...deployments].sort((a, b) => String(b.created_on).localeCompare(String(a.created_on)))[0]
-    return { latest: latest ? { id: latest.id, createdOn: latest.created_on, versionId: latest.versions?.find(version => version.percentage === 100)?.version_id ?? latest.versions?.[0]?.version_id ?? null, message: latest.annotations?.['workers/message'] ?? null, approxDeployedSha: latest.created_on ? await run(context, 'git', ['rev-list', '-1', `--before=${latest.created_on}`, production.ref]) : null } : null }
+    let approxDeployedSha = null
+    if (latest) {
+      if (staged) {
+        const tag = typeof latest.annotations?.['workers/tag'] === 'string' ? latest.annotations['workers/tag'].trim() : ''
+        approxDeployedSha = /^[a-f\d]{40}$/i.test(tag) ? tag : null
+      }
+      else if (latest.created_on) {
+        approxDeployedSha = await run(context, 'git', ['rev-list', '-1', `--before=${latest.created_on}`, production.ref])
+      }
+    }
+    return { latest: latest ? { id: latest.id, createdOn: latest.created_on, versionId: latest.versions?.find(version => version.percentage === 100)?.version_id ?? latest.versions?.[0]?.version_id ?? null, message: latest.annotations?.['workers/message'] ?? null, approxDeployedSha } : null }
   })
+}
+async function readStagedMigrations(context) {
+  const working = (await readdir(join(context.rootDir, 'migrations'))).filter(file => /^\d.*\.sql$/.test(file)).sort()
+  return { localHead: working.at(-1) ?? null, uncommitted: [], source: 'staged-checkout' }
 }
 async function readMigrations(context, production) {
   const migrationFiles = text => text.split('\n').map(path => path.slice('migrations/'.length)).filter(file => /^\d.*\.sql$/.test(file)).sort()
@@ -91,13 +153,77 @@ async function readMigrations(context, production) {
 }
 export function collectCI(context) {
   return collect(context, 'ci', async (context) => {
+    const snapshot = await collectGitHubSnapshot(context)
+    if (snapshot._tag === 'Unavailable')
+      throw new Error(snapshot.reason)
     const directory = join(context.rootDir, '.github/workflows')
-    const definitions = await Promise.all((await readdir(directory)).filter(file => /\.ya?ml$/.test(file)).map(async (file) => {
+    const definitions = (await Promise.all((await readdir(directory)).filter(file => /\.ya?ml$/.test(file)).map(async (file) => {
       const source = await readFile(join(directory, file), 'utf8')
-      return { name: parseWorkflowName(source), scope: parseWorkflowScope(source) }
-    }))
-    const scopes = new Map(definitions.filter(workflow => workflow.name).map(workflow => [workflow.name, workflow.scope]))
+      return { name: parseWorkflowName(source), path: `.github/workflows/${file}`, scope: parseWorkflowScope(source) }
+    }))).filter(workflow => workflow.name)
+    const workflowsByName = new Map(definitions.map(workflow => [workflow.name, workflow]))
+    const scopes = new Map(definitions.map(workflow => [workflow.name, workflow.scope]))
     const names = [...scopes.keys()].sort()
+    if (snapshot._tag === 'Available') {
+      // Preserve every observed run (including failures for event-only workflows),
+      // fold in multi-branch latestByWorkflow verdicts for all-scoped workflows
+      // and main-branch fallbacks for older main-scoped workflows, and keep
+      // coverage incomplete whenever latestByWorkflow is unavailable, truncated,
+      // or omits a defined all-scoped workflow.
+      const unscopedWorkflows = names.filter(name => scopes.get(name) === 'all')
+      const latestVerdicts = snapshot.latestByWorkflow
+      const byPath = latestVerdicts._tag === 'Available'
+        ? new Map(latestVerdicts.entries.map(entry => [entry.path, entry]))
+        : new Map()
+      const byName = latestVerdicts._tag === 'Available'
+        ? new Map(latestVerdicts.entries.map(entry => [entry.name, entry]))
+        : new Map()
+
+      const matchedUnscoped = new Set()
+      const runs = []
+      for (const name of names) {
+        const workflow = workflowsByName.get(name)
+        const candidates = new Map()
+        for (const run of snapshot.runs) {
+          if (run.workflowName === name)
+            candidates.set(run.databaseId, run)
+        }
+        const verdict = latestVerdicts._tag === 'Available'
+          ? (byPath.get(workflow.path) ?? byName.get(name) ?? null)
+          : null
+        if (verdict) {
+          if (workflow.scope === 'all')
+            matchedUnscoped.add(name)
+          for (const run of [verdict.latestNonSkipped, verdict.latest]) {
+            if (!run)
+              continue
+            if (workflow.scope === 'main' && run.headBranch !== 'main')
+              continue
+            const existing = candidates.get(run.databaseId)
+            if (!existing || Date.parse(run.updatedAt) > Date.parse(existing.updatedAt))
+              candidates.set(run.databaseId, { ...run, workflowName: name })
+          }
+        }
+        const sorted = [...candidates.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.databaseId - a.databaseId)
+        runs.push(...sorted)
+      }
+
+      const missingUnscoped = unscopedWorkflows.filter(name => !matchedUnscoped.has(name))
+      const incompleteReason = latestVerdicts._tag === 'Unavailable'
+        ? `Multi-branch workflow verdicts are unavailable: ${latestVerdicts.reason}`
+        : missingUnscoped.length
+          ? `Main-branch snapshot omits non-main runs for: ${missingUnscoped.join(', ')}.`
+          : undefined
+      const truncated = snapshot.truncated || (latestVerdicts._tag === 'Available' && latestVerdicts.truncated)
+
+      return {
+        workflows: summarizeWorkflowRuns(runs, names),
+        recent: snapshot.runs.slice(0, 10),
+        source: 'pulld-snapshot',
+        truncated,
+        ...(incompleteReason ? { incompleteReason } : {}),
+      }
+    }
     // Paging goes through collectWorkflowRuns so the re-fetch decision shares
     // carriesVerdict with the classifier. An inline predicate here had drifted
     // from it: a full page of cancelled queue-mates satisfied
@@ -142,11 +268,35 @@ export function collectD1(context) {
     const nowSec = Math.floor(now.getTime() / 1000)
     const dayAgoSec = nowSec - 24 * 60 * 60
     const utcDay = now.toISOString().slice(0, 10)
+    const d1Tokens = uniqueTokens([context.env.CLOUDFLARE_D1_API_TOKEN, context.env.CLOUDFLARE_API_TOKEN, context.env.CF_API_TOKEN])
+    let activeD1Token = null
     async function d1Query(sql) {
-      const output = JSON.parse(await cloudflare(context, ['d1', 'query', PRODUCTION_D1_DATABASE_ID, '--sql', sql]))
-      if (!output[0]?.success)
-        throw new Error('D1 query did not succeed.')
-      return output[0].results ?? []
+      if (d1Tokens.length === 0) {
+        const output = JSON.parse(await cloudflare(context, ['d1', 'query', PRODUCTION_D1_DATABASE_ID, '--sql', sql]))
+        if (!output[0]?.success)
+          throw new Error('D1 query did not succeed.')
+        return output[0].results ?? []
+      }
+      const candidates = activeD1Token ? [activeD1Token] : d1Tokens
+      let lastReason = 'Cloudflare D1 query did not succeed.'
+      for (const token of candidates) {
+        const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ANALYTICS_ACCOUNT_TAG}/d1/database/${PRODUCTION_D1_DATABASE_ID}/query`, {
+          method: 'POST',
+          redirect: 'error',
+          signal: context.signal,
+          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sql }),
+        })
+        const parsed = parseD1Response(response.status, await readBoundedResponseText(response, 4 * 1024 * 1024))
+        if (parsed._tag === 'Ok') {
+          activeD1Token = token
+          return parsed.rows
+        }
+        lastReason = parsed.reason
+        if (response.status !== 401 && response.status !== 403)
+          break
+      }
+      throw new Error(lastReason)
     }
     const tableRows = (await d1Query(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`))
     const tables = new Set(tableRows.map(row => row.name))
@@ -225,7 +375,8 @@ export function collectD1(context) {
               AND recovered.started_at > pending.started_at
           )) AS embeddings_stuck`
         : 'NULL AS embeddings_stuck',
-      has('failed_jobs') ? `(SELECT COUNT(*) FROM failed_jobs WHERE failed_at >= ${sinceSec}) AS failed_jobs` : 'NULL AS failed_jobs',
+      has('failed_jobs') ? `(SELECT COUNT(*) FROM failed_jobs WHERE failed_at >= ${sinceSec} AND NOT ${REGISTRY_JOB_DECISION_SQL}) AS failed_jobs` : 'NULL AS failed_jobs',
+      has('failed_jobs') ? `(SELECT COUNT(*) FROM failed_jobs WHERE failed_at >= ${sinceSec} AND ${REGISTRY_JOB_DECISION_SQL}) AS rejected_jobs` : 'NULL AS rejected_jobs',
       has('jobs') ? `(SELECT COUNT(*) FROM jobs WHERE reserved_at IS NOT NULL AND reserved_at < ${Math.floor(now.getTime() / 1000) - 900} AND completed_at IS NULL AND failed_at IS NULL) AS stale_reserved_jobs` : 'NULL AS stale_reserved_jobs',
     ]
     /**
@@ -304,7 +455,7 @@ export function collectD1(context) {
       ? (await d1Query(`SELECT name, cron, stale_after_seconds, last_run_at, last_status, last_error FROM sync_jobs WHERE enabled = 1 AND name != 'daily-health-check' ORDER BY name`))
       : null
     const failedJobFingerprints = has('failed_jobs')
-      ? (await d1Query(`SELECT queue, job_type, substr(exception, 1, 160) exception, COUNT(*) count, MIN(failed_at) first_failed_at, MAX(failed_at) last_failed_at FROM failed_jobs WHERE failed_at >= ${sinceSec} GROUP BY queue, job_type, substr(exception, 1, 160) ORDER BY count DESC LIMIT 10`))
+      ? (await d1Query(`SELECT queue, job_type, substr(exception, 1, 160) exception, COUNT(*) count, MIN(failed_at) first_failed_at, MAX(failed_at) last_failed_at FROM failed_jobs WHERE failed_at >= ${sinceSec} AND NOT ${REGISTRY_JOB_DECISION_SQL} GROUP BY queue, job_type, substr(exception, 1, 160) ORDER BY count DESC LIMIT 10`))
       : null
     const recentJobBatches = has('job_batches')
       ? (await d1Query(`SELECT id, name, total_jobs, pending_jobs, failed_jobs, created_at, updated_at, finished_at FROM job_batches ORDER BY updated_at DESC LIMIT 10`))
@@ -322,7 +473,9 @@ export function collectD1(context) {
     // `localHead` nor `prodHead`, so the drift gate cannot misread a fetch
     // failure as drift. A 2026-09-03 silently failed fetch archived drift that
     // did not exist.
-    const migrations = await collectProduction(context).then(async production => ({ ...(await readMigrations(context, production)), prodHead: prodMigrationHead })).catch(error => ({ error: error.message }))
+    const migrations = isStagedPulldCheckout(context)
+      ? await readStagedMigrations(context).then(state => ({ ...state, prodHead: prodMigrationHead })).catch(error => ({ error: error.message }))
+      : await collectProduction(context).then(async production => ({ ...(await readMigrations(context, production)), prodHead: prodMigrationHead })).catch(error => ({ error: error.message }))
     return {
       tables: [...tables],
       inventory: (await d1Query(`SELECT ${inventoryParts.join(', ')}`))[0],

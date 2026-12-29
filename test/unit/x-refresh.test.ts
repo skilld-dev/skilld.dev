@@ -120,6 +120,15 @@ function stubClient(posts: XPost[]) {
 }
 
 describe('refreshXEngagement', () => {
+  it('retires a four-hour-old post before paying for another lookup', async () => {
+    seedPost({ id: 'old', postedAt: NOW - 4 * HOUR })
+    seedPost({ id: 'recent' })
+    const { client, requested } = stubClient([freshPost('recent', 5)])
+
+    await refreshXEngagement({ db: db().db, client, now: NOW })
+    expect(requested).toEqual([['recent']])
+  })
+
   it('records a new snapshot and updates the denormalized counts', async () => {
     seedPost({ id: '1', favourites: 10 })
     const { client } = stubClient([freshPost('1', 60)])

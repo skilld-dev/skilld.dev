@@ -1,6 +1,9 @@
 /// <reference types="@cloudflare/workers-types" />
 
 import type { SyncRepoStats } from './sync-repo'
+import { TERMINAL_DISCOVERY_REJECTION_REASONS } from '#shared/server/registry-job-decisions'
+
+export { TERMINAL_DISCOVERY_REJECTION_REASONS }
 
 export type DiscoverySource
   = | 'owned_scan'
@@ -282,23 +285,6 @@ export async function claimDiscoveryCandidate(
 function retryDelaySeconds(attemptCount: number): number {
   return Math.min(24 * 3600, 3600 * 2 ** Math.max(0, attemptCount - 1))
 }
-
-export const TERMINAL_DISCOVERY_REJECTION_REASONS = [
-  'no_supported_skill_paths',
-  'root_skill_unsupported',
-  'trust_inputs_insufficient',
-  // A named human decision must clear this hold. Queue retries cannot approve it.
-  'repository_purpose_review_required',
-  // Permanent sync failures: retrying a repository upstream reports as gone
-  // (or one whose tree exceeds the API's limits) burns the full attempt budget
-  // to learn nothing new, then trips the exhausted-retries alarm.
-  'repo fetch 404',
-  'repo fetch 410',
-  'tree_truncated',
-  // A repository whose skill count exceeds what the continuation chain can walk
-  // before the queue stops redelivering. Retrying reaches the same wall.
-  'repo_too_large_to_index',
-] as const
 
 const TERMINAL_REJECTION_REASONS = new Set<string>(TERMINAL_DISCOVERY_REJECTION_REASONS)
 

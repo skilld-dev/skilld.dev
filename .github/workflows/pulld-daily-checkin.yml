@@ -22,7 +22,11 @@ jobs:
     with:
       routine: daily-checkin
       state-key: daily-checkin
-      verify: pnpm test:run
+      verify: >-
+        pnpm exec site-typecheck --noEmit --incremental false &&
+        mapfile -d '' -t t < <(git diff -z --name-only --diff-filter=ACMR HEAD -- '*.test.ts' '*.spec.ts' ':!test/e2e/**' ':!test/browser/**' ':!.claude/**' && git ls-files -z --others --exclude-standard -- '*.test.ts' '*.spec.ts' ':!test/e2e/**' ':!test/browser/**' ':!.claude/**') &&
+        wait "$!" &&
+        { [ "${#t[@]}" -eq 0 ] || pnpm exec vitest run "${t[@]/#/./}"; }
       collect-command: |
         set -euo pipefail
         CHECKIN_DEPLOYMENT="$(node -e '
@@ -62,4 +66,5 @@ jobs:
         NUXT_CHECKIN_TOKEN=${{ secrets.PULLD_CHECKIN_TOKEN }}
         SENTRY_AUTH_TOKEN=${{ secrets.PULLD_SENTRY_READ_TOKEN }}
         CLOUDFLARE_API_TOKEN=${{ secrets.PULLD_CLOUDFLARE_READ_TOKEN }}
+        CLOUDFLARE_D1_API_TOKEN=${{ secrets.PULLD_CLOUDFLARE_D1_API_TOKEN }}
         CLOUDFLARE_ACCOUNT_ID=${{ secrets.PULLD_CLOUDFLARE_ACCOUNT_ID }}

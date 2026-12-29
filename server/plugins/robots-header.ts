@@ -2,8 +2,17 @@ import { setResponseHeader } from 'h3'
 import { definePlugin } from 'nitro'
 import { robotsFromHtml } from '#shared/robots-meta'
 
-const EMAIL_PREVIEW_PATHS = new Set(['/weekly/preview', '/digest/preview', '/welcome/preview']
-  .flatMap(path => [path, `${path}.md`]))
+const EMAIL_PREVIEW_PATHS = new Set(['/weekly/preview', '/digest/preview', '/welcome/preview'])
+
+function isEmailPreview(pathname: string) {
+  try {
+    const sourcePath = decodeURI(pathname).replace(/(?:\/index)?\.md$/, '').replace(/\/$/, '')
+    return EMAIL_PREVIEW_PATHS.has(sourcePath)
+  }
+  catch {
+    return false
+  }
+}
 
 /**
  * Make `X-Robots-Tag` repeat the robots meta tag the page rendered.
@@ -41,13 +50,13 @@ export default definePlugin((nitroApp) => {
   // Nitro merges the route-level header after rendering. Apply the page
   // directive to the outgoing response once that merge has finished.
   nitroApp.hooks?.hook('response', (response, event) => {
-    const directive = EMAIL_PREVIEW_PATHS.has(event.url.pathname)
-      ? 'noindex, follow'
-      : event.context._robotsHeaderDirective
-    if (typeof directive !== 'string')
-      return
+    const preview = isEmailPreview(event.url.pathname)
     const contentType = response.headers.get('content-type')?.split(';', 1)[0]
-    if (contentType === 'text/html' || contentType === 'text/markdown')
+    if (contentType !== 'text/html' && contentType !== 'text/markdown' && !(preview && response.status === 304))
+      return
+
+    const directive = preview ? 'noindex, follow' : event.context._robotsHeaderDirective
+    if (typeof directive === 'string')
       response.headers.set('x-robots-tag', directive)
   })
 })

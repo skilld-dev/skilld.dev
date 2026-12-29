@@ -19,31 +19,23 @@ The reason comes from the selected criterion or an explicit uncertainty rule. Je
 
 ## Admission
 
-New directory, mirror, and uncertain findings require human review before the ingestion reads all Skill contents.
-Existing Skills, eligible human decisions, named positive trust overrides, and verified Owners retain the existing admission path.
-Software and Skill-pack findings continue through the existing rules. They earn no new trust or SEO indexing.
-The leaderboard review surface covers individual Owners with discovered inventory.
-Use the query below for held findings outside that surface, including organizations and new submissions.
+The gate adds the `software` and `skill-pack` probabilities of the stored `answer`.
+If the total is below 0.8, the Repository requires human review before the ingestion reads all Skill contents.
+An `uncertain` finding can pass, because an answer split between those two purposes needs no review.
+Existing Skills, human admissions, eligible human decisions, named positive trust overrides, and verified Owners pass without the check.
+Repositories that pass continue through the existing rules. They earn no new trust or SEO indexing.
 Do not edit a machine finding as approval.
+The requester sees that the Repository is waiting for review. The site offers no Retry, because the same finding holds the next request.
 
-```sql
-SELECT p.owner,p.repo,p.purpose,p.reason,p.evidence,p.source_commit
-FROM repository_purpose p
-WHERE p.purpose IN ('directory','mirror','uncertain')
-  AND NOT EXISTS(SELECT 1 FROM skills s WHERE s.owner=p.owner AND s.repo=p.repo)
-  AND NOT EXISTS(SELECT 1 FROM skill_repo_eligibility e
-    WHERE e.owner=p.owner AND e.repo=p.repo AND e.status='eligible')
-  AND NOT EXISTS(SELECT 1 FROM repo_trust_overrides t
-    WHERE t.owner=p.owner AND t.repo=p.repo
-      AND t.tier IN ('official','trusted-author','trusted-curator')
-      AND length(trim(t.reviewed_by))>0 AND length(trim(t.reason))>0)
-ORDER BY p.evaluated_at;
-```
+Decide held Repositories at `/admin/held-repositories`. Requests come before discoveries.
+The decision is one row in `repository_admissions`, with the reviewer, the reason, and the time.
 
-If a human approves source admission, record an existing positive `repo_trust_overrides` decision through a reviewed migration.
-Set the actual reviewer, reason, source, and review time. This decision permits source admission for the whole Repository.
-Use `trusted-curator` only when the human approves that trust level. Keep rejected findings held.
-After the migration deploys, submit the Repository again through the search box or `POST /api/repos/index`.
+- **Admit** opens the gate for the whole Repository. `sync-reviewed-skill-repos` queues it within five minutes. It grants no trust tier, so it adds no search indexing and no place in the curated lists.
+- **Reject** keeps the Repository out. The requester sees that a person decided not to index it.
+
+A rejection also stops a verified Owner's submission and sign-in scan. It never removes Skills that are already indexed.
+`reconcileLedger` applies the decision to parked discovery rows, so the discovery holds page does not list purpose holds.
+A positive `repo_trust_overrides` row also opens the gate. Record one only when a human approves that trust tier.
 The new job checks the human decision before calling Jev. The decision never changes the machine finding.
 
 The default Skills directory retains its separate `skill_repo_focus` screen.
@@ -51,17 +43,19 @@ Repository purpose does not replace that screen or the `repo_kind` field.
 
 ## Refresh
 
-The hourly task dispatches up to 25 durable classification jobs.
-It prioritizes truncated trees, large Skill inventories, and repositories with stored Skills.
-It includes metadata-only repositories with detected Skills, including held large inventories.
+The hourly task queues up to 15 classification jobs for Repositories with detected Skills.
+It checks truncated trees first, then Repositories with more than 100 Skills.
+Smaller Repositories with complete trees keep their on-demand admission checks.
 The task avoids active jobs and waits one day after a failed job.
 
-A changed source commit or prompt version invalidates the cached model answer.
-Findings expire after seven days, so an unchanged source still receives periodic model checks.
+Background checks revisit unchanged findings after 30 days.
+After a push, a finding becomes eligible when it is one day old.
+A different prompt or model can trigger an earlier check.
+On-demand admission checks the source commit and keeps its seven-day cache.
 The source reader uses one recursive tree request. It never expands a truncated tree.
 It streams bounded prefixes from the README and two representative Skills at the same source commit.
 Provider or source failures retry through the durable queue. Missing purpose evidence records `uncertain`.
-An uncertain result never becomes permission to admit a repository.
+Missing evidence never becomes permission to admit a repository.
 
 ## Evaluate a prompt
 

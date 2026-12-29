@@ -142,6 +142,8 @@ jobs:
       - run: pnpm cli:grammar
 
   build:
+    outputs:
+      html-report: ${{ steps.unlighthouse.outputs.html-report }}
     # Main builds in the deploy workflow. Keep the build check on pull requests.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -150,16 +152,76 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 26.13.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm build
+      - name: Build and prepare the local preview
+        id: build
+        run: |
+          timeout 8m pnpm db:migrations:dev --persist-to "$RUNNER_TEMP/preview-db" > "$RUNNER_TEMP/migrations.log" 2>&1 &
+          migrations=$!
+          pnpm build
+          if wait "$migrations"; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Local D1 migrations failed. Skipping the Unlighthouse preview."
+            tail -n 12 "$RUNNER_TEMP/migrations.log"
+          fi
         env:
           NODE_OPTIONS: --max-old-space-size=8192
       - name: Verify Worker startup and bundle
         run: |
           pnpm exec wrangler --cwd .output check startup --outfile "$RUNNER_TEMP/worker-startup.cpuprofile"
           pnpm exec wrangler --cwd .output deploy --dry-run
+
+      - name: Start local Worker preview
+        if: steps.build.outputs.ready == 'true'
+        id: preview
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          jq '{name,main,compatibility_date,compatibility_flags,assets,rules,no_bundle,find_additional_modules,d1_databases,kv_namespaces,r2_buckets}' .output/server/wrangler.json > .output/server/preview.json
+          port=8787
+          node_modules/.bin/wrangler dev --local --config .output/server/preview.json --persist-to "$RUNNER_TEMP/preview-db" --ip 127.0.0.1 --port "$port" --show-interactive-dev-session=false > "$RUNNER_TEMP/preview.log" 2>&1 &
+          echo "pid=$!" >> "$GITHUB_OUTPUT"
+          curl --fail --silent --retry 8 --retry-connrefused --retry-delay 1 --max-time 45 --retry-max-time 55 "http://127.0.0.1:$port/" -o /dev/null
+          echo "origin=http://127.0.0.1:$port" >> "$GITHUB_OUTPUT"
+
+      - name: Unlighthouse
+        if: steps.preview.outcome == 'success'
+        id: unlighthouse
+        uses: harlan-zw/unlighthouse/packages/github-action@7122f8097a11643c0c54726eb9437fddf9e71ff8
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          preview-url: ${{ steps.preview.outputs.origin }}
+          baseline: .github/unlighthouse.json
+
+      - name: Stop local preview
+        if: always() && steps.preview.outputs.pid != ''
+        env:
+          PREVIEW_PID: ${{ steps.preview.outputs.pid }}
+        run: |
+          if kill -0 "$PREVIEW_PID" 2>/dev/null; then
+            kill "$PREVIEW_PID"
+          fi
+
+  unlighthouse-comment:
+    needs: build
+    if: github.event.pull_request.head.repo.full_name == github.repository && needs.build.outputs.html-report != ''
+    permissions:
+      checks: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
+    steps:
+      - name: Publish Unlighthouse results
+        uses: harlan-zw/unlighthouse/packages/github-action/comment@7122f8097a11643c0c54726eb9437fddf9e71ff8
+        with:
+          check: 'true'
+          report: ${{ needs.build.outputs.html-report }}

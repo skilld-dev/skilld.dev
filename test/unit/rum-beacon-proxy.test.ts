@@ -54,7 +54,7 @@ describe('rum beacon proxy route', () => {
     vi.resetModules()
     const handler = (await import('../../server/routes/_scripts/p/cloudflareinsights.com/cdn-cgi/rum')).default as unknown as (event: unknown) => Promise<unknown>
 
-    await handler({ method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.9', 'cookie': 'session=x' } })
+    await handler({ res: {}, method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.9', 'cookie': 'session=x' } })
 
     expect(raw).toHaveBeenCalledWith('https://cloudflareinsights.com/cdn-cgi/rum', {
       method: 'POST',

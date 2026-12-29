@@ -85,6 +85,7 @@
     "diff": "catalog:",
     "drizzle-orm": "catalog:",
     "fflate": "catalog:",
+    "github-slugger": "catalog:",
     "h3": "catalog:",
     "import-in-the-middle": "catalog:",
     "lru-cache": "catalog:",
@@ -94,6 +95,7 @@
     "nuxt": "catalog:",
     "nuxt-auth-utils": "catalog:",
     "ofetch": "catalog:",
+    "pkce-challenge": "catalog:",
     "rangi": "catalog:",
     "reka-ui": "catalog:",
     "skilld-protocol": "catalog:",
@@ -101,6 +103,7 @@
     "tailwindcss": "catalog:",
     "unstorage": "catalog:",
     "vue": "catalog:",
+    "vue-router": "catalog:",
     "yaml": "catalog:",
     "zod": "catalog:"
   },

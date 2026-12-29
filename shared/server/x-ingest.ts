@@ -19,21 +19,9 @@ import { X_SEARCH_PAGE_SIZE } from './x-client'
 /**
  * The one query the discovery poll runs.
  *
- * FOUR ARMS, ORDERED BY PRECISION, AND THE ORDERING IS THE WHOLE DESIGN.
- *
- *   1. `url:"skilld.dev"`  anyone linking us, whatever they say.
- *   2. The install commands with NO url requirement, and `"SKILL.md"` beside a
- *      GitHub or skilld.dev link.
- *   3. GitHub links plus ecosystem vocabulary. The original query.
- *   4. Loose vocabulary gated behind `min_likes:75`.
- *
- * WHY ARM 2 EXISTS AT ALL. Every earlier arm required a URL, and that quietly
- * decided what kind of person this feed could see. Measured against production:
- * 69 X posts captured ever, the most-liked at 31, and zero above 100. A probe
- * of high-engagement skill posts found 0 to 1 in 10 carried a github.com link,
- * because a post that goes viral is commentary, a screenshot, or a thread with
- * the link in a reply. The query was selecting for link-dumpers and excluding
- * everyone else, which is exactly why the board read as weak.
+ * Keep direct skilld links and commands. Require two likes for broader
+ * GitHub and install searches so they leave room for new posts each day.
+ * Loose phrases still need 75 likes because they attract unrelated posts.
  *
  * WHY `"SKILL.md"` NOW NEEDS A LINK. The install commands earn their place:
  * 94% of the 313 posts they matched from 17 to 23 Nov 2026 linked a repository
@@ -41,7 +29,7 @@ import { X_SEARCH_PAGE_SIZE } from './x-client'
  * linked nothing, so trending read none of them while each cost a Post read.
  * Every one of the 85 that linked carried a GitHub link.
  *
- * WHY ARM 4 IS GATED SO HIGH. The same probe run without a floor returned
+ * WHY LOOSE PHRASES NEED A HIGH FLOOR. The same probe run without a floor returned
  * crypto spam ("JUST LIT THE FUSE! $200 for link") and AI-hustle threads
  * ("I'm making over $10K a month selling AI services") at 149 to 4,657 likes.
  * "claude skill" and "agent skills" are contaminated phrases. The floor buys
@@ -65,7 +53,7 @@ import { X_SEARCH_PAGE_SIZE } from './x-client'
  * with `lang: zxx`, so filtering on `lang:en` alone would discard the single
  * highest-engagement skill post we have seen.
  */
-export const X_DISCOVERY_QUERY = '(url:"skilld.dev" OR ("SKILL.md" (url:"github.com" OR url:"skilld.dev")) OR "npx skills add" OR "npx skilld add" OR (url:"github.com" ("skills.md" OR "agent skill" OR "agent skills" OR "claude skill" OR "claude skills" OR "claude code skill" OR "agentskills")) OR (("claude skill" OR "claude skills" OR "agent skills" OR "claude code skill") min_likes:75)) -is:retweet (lang:en OR lang:zxx)'
+export const X_DISCOVERY_QUERY = '(url:"skilld.dev" OR "npx skilld add" OR ((("SKILL.md" (url:"github.com" OR url:"skilld.dev")) OR "npx skills add" OR (url:"github.com" ("skills.md" OR "agent skill" OR "agent skills" OR "claude skill" OR "claude skills" OR "claude code skill" OR "agentskills"))) min_likes:2) OR (("claude skill" OR "claude skills" OR "agent skills" OR "claude code skill") min_likes:75)) -is:retweet (lang:en OR lang:zxx)'
 
 /** Cursor key, so a second query can be added later without a schema change. */
 export const X_DISCOVERY_CURSOR_KEY = 'discovery-v1'
@@ -87,15 +75,13 @@ export const X_SEARCH_RETENTION_SECONDS = 7 * 24 * 60 * 60
 export const CURSOR_STALE_MARGIN_SECONDS = 24 * 60 * 60
 
 /**
- * Ceiling on pages per run. At observed volume (~250 matching posts/day) a
- * single 100-result page covers a 15-minute window many times over, so this
- * only ever binds on a cold start. When it does bind the summary says so
- * rather than quietly dropping the tail.
+ * Bound pagination even when X returns several short pages.
  */
 const MAX_PAGES_PER_RUN = 5
 
 /**
  * Returned post reads discovery may consume per UTC day.
+ * Twenty posts and twenty author profiles cost about $0.30 before refreshes.
  *
  * This is a request ceiling, not a prepaid allowance or billed usage.
  * X normally deduplicates resource charges within each UTC day. Returned
@@ -103,7 +89,7 @@ const MAX_PAGES_PER_RUN = 5
  * Bounded runs retain their continuation so the ceiling pays for the unread
  * tail before discovery polls for newer posts.
  */
-export const DAILY_DISCOVERY_READ_BUDGET = 400
+export const DAILY_DISCOVERY_READ_BUDGET = 20
 
 /** X rejects a search with max_results below this, so a smaller remainder ends the run. */
 const MIN_SEARCH_PAGE_SIZE = 10

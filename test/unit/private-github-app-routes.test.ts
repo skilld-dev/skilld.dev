@@ -83,8 +83,8 @@ describe('opt-in GitHub App connection routes', () => {
     )).default
 
     const authorization = request('authorize', { return_to: '/me' })
-    await authorize(authorization)
-    const installUrl = new URL(authorization.res.headers.get('location')!)
+    const redirect = await authorize(authorization)
+    const installUrl = new URL(redirect.headers.get('location')!)
     const state = installUrl.searchParams.get('state')
     expect(installUrl.origin + installUrl.pathname)
       .toBe('https://github.com/apps/skilld-private/installations/new')
@@ -101,9 +101,9 @@ describe('opt-in GitHub App connection routes', () => {
       '../../layers/artifact-delivery/server/api/v1/github/connections/callback.get',
     )).default
 
-    await callback(event)
+    const result = await callback(event)
 
-    expect(event.res.headers.get('location')).toBe('/me')
+    expect(result.headers.get('location')).toBe('/me')
     expect(fixture.raw.prepare(
       'SELECT account_id FROM github_app_user_authorizations',
     ).all()).toEqual([{ account_id: 1 }])
@@ -122,8 +122,8 @@ describe('opt-in GitHub App connection routes', () => {
       '../../layers/artifact-delivery/server/api/v1/github/connections/authorize.get',
     )).default
     const authorization = request('authorize', { return_to: '/me' })
-    await authorize(authorization)
-    const state = new URL(authorization.res.headers.get('location')!).searchParams.get('state')
+    const redirect = await authorize(authorization)
+    const state = new URL(redirect.headers.get('location')!).searchParams.get('state')
     rememberCookies(authorization.res.headers.getSetCookie())
     const event = request('callback', {
       code: 'other-user-code',

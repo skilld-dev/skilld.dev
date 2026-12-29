@@ -61,7 +61,7 @@ describe('purpose records', () => {
     const judgeMock = vi.fn(judge)
     try {
       sqlite.raw.exec(`
-        INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','directory',3);
+        INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','directory',101);
         INSERT INTO skills(owner,repo,name,slug,display_name) VALUES
           ('org','directory','review','org/review','Review'),
           ('org','directory','gone','org/gone','Gone');
@@ -101,7 +101,7 @@ describe('purpose records', () => {
     const deps = { db: sqlite.db, readEvidence: async () => evidence, judge: judgeMock, modelId }
     try {
       sqlite.raw.exec(`
-        INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','directory',3);
+        INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','directory',101);
         INSERT INTO skills(owner,repo,name,slug,display_name) VALUES ('org','directory','review','org/review','Review');
       `)
       await expect(refreshRepositoryPurpose(deps, evidence, 1000))
@@ -140,7 +140,7 @@ describe('purpose records', () => {
       judge: () => { throw new Error('AiGatewayError: 7005: Billing Error') },
     }
     try {
-      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'directory\',3)')
+      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'directory\',101)')
       await expect(refreshRepositoryPurpose(deps, evidence, 1000)).rejects.toThrow('AiGatewayError: 7005: Billing Error')
       expect(sqlite.raw.prepare('SELECT COUNT(*) AS n FROM repository_purpose_input_errors').get()).toEqual({ n: 0 })
       expect(await listRepositoryPurposeCandidates(sqlite.db, 200000)).toEqual([{ owner: 'org', repo: 'directory' }])
@@ -200,21 +200,21 @@ describe('purpose records', () => {
    * leaves no `jobs` row at all, so the one day retry wait has to read
    * `failed_jobs` or it never applies to a real failure.
    */
-  it('checks large inventories first and avoids active or recently failed jobs', async () => {
+  it('skips ordinary inventories and avoids active or recently failed jobs', async () => {
     const sqlite = createSqliteD1(allMigrations())
     try {
       sqlite.raw.exec(`
-        INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','small',3),('org','large',400),('org','busy',200),('org','retry',100);
+        INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','small',100),('org','large',400),('org','busy',200),('org','retry',150);
         INSERT INTO jobs(id,queue,job_type,payload,available_at)
           VALUES ('busy','repo-review-sync','registry/repository-purpose','{"owner":"org","repo":"busy"}',0);
         INSERT INTO failed_jobs(id,queue,job_type,payload,exception,attempts,max_attempts,failed_at)
           VALUES ('retry','repo-review-sync','registry/repository-purpose','{"owner":"org","repo":"retry"}','AI binding unavailable',5,5,99999);
       `)
       expect(await listRepositoryPurposeCandidates(sqlite.db, 100000))
-        .toEqual([{ owner: 'org', repo: 'large' }, { owner: 'org', repo: 'small' }])
+        .toEqual([{ owner: 'org', repo: 'large' }])
       sqlite.raw.exec('UPDATE failed_jobs SET failed_at=1 WHERE id=\'retry\'')
       expect(await listRepositoryPurposeCandidates(sqlite.db, 100000))
-        .toEqual([{ owner: 'org', repo: 'large' }, { owner: 'org', repo: 'retry' }, { owner: 'org', repo: 'small' }])
+        .toEqual([{ owner: 'org', repo: 'large' }, { owner: 'org', repo: 'retry' }])
     }
     finally { sqlite.close() }
   })
@@ -250,7 +250,7 @@ describe('purpose records', () => {
   it('excludes blocked identities without a correlated JSON scan across a large inventory', async () => {
     const sqlite = createSqliteD1(allMigrations())
     try {
-      const insertRepo = sqlite.raw.prepare('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (?,?,3)')
+      const insertRepo = sqlite.raw.prepare('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (?,?,101)')
       const insertJob = sqlite.raw.prepare(`INSERT INTO jobs(id,queue,job_type,payload,available_at)
         VALUES (?,'repo-review-sync','registry/repository-purpose',?,0)`)
       for (let i = 0; i < 80; i++) {
@@ -267,7 +267,7 @@ describe('purpose records', () => {
           ('boundary','repo-review-sync','registry/repository-purpose','{"owner":"org","repo":"repo-041"}','Unavailable',5,5,13600)`)
       const { db, statements } = recordingDb(sqlite)
       expect(await listRepositoryPurposeCandidates(db, 100000)).toEqual(
-        Array.from({ length: 25 }, (_, i) => ({ owner: 'org', repo: `repo-${String(i + 41).padStart(3, '0')}` })),
+        Array.from({ length: 15 }, (_, i) => ({ owner: 'org', repo: `repo-${String(i + 41).padStart(3, '0')}` })),
       )
 
       for (const { sql, values } of statements) {
@@ -314,11 +314,44 @@ describe('purpose records', () => {
     finally { sqlite.close() }
   })
 
+  it('spaces out background checks without delaying new model or prompt decisions', async () => {
+    const sqlite = createSqliteD1(allMigrations())
+    const day = 86400
+    const candidate = { owner: 'org', repo: 'directory' }
+    try {
+      sqlite.raw.exec('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',\'directory\',101)')
+      await refreshRepositoryPurpose({ db: sqlite.db, readEvidence: async () => evidence, judge }, candidate, 1000)
+      const due = (age: number) => listRepositoryPurposeCandidates(sqlite.db, 1000 + age)
+      expect(await due(29 * day)).toEqual([])
+      expect(await due(30 * day)).toEqual([candidate])
+      sqlite.raw.exec('UPDATE repos SET pushed_at=1001')
+      expect(await due(day - 1)).toEqual([])
+      expect(await due(day)).toEqual([candidate])
+      sqlite.raw.exec('UPDATE repository_purpose SET prompt_version=\'old\'')
+      expect(await due(1)).toEqual([candidate])
+    }
+    finally { sqlite.close() }
+  })
+
+  it('queues at most fifteen background classifications and keeps truncated trees first', async () => {
+    const sqlite = createSqliteD1(allMigrations())
+    try {
+      const add = sqlite.raw.prepare('INSERT INTO repos(owner,repo,repo_skill_count) VALUES (\'org\',?,?)')
+      for (let i = 0; i < 16; i++)
+        add.run(`large-${i}`, 101)
+      sqlite.raw.exec(`INSERT INTO repos(owner,repo,repo_skill_count,tree_truncated_at) VALUES ('org','truncated',2,100)`)
+      const queue = await listRepositoryPurposeCandidates(sqlite.db, 1000)
+      expect(queue).toHaveLength(15)
+      expect(queue[0]?.repo).toBe('truncated')
+    }
+    finally { sqlite.close() }
+  })
+
   it('reuses fallback Claude findings until the active model switches to OpenAI', async () => {
     const sqlite = createSqliteD1(allMigrations())
     const judgeMock = vi.fn(async () => ({ ...await judge(), model: 'claude-haiku-5-5' }))
     try {
-      sqlite.raw.exec(`INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','directory',3)`)
+      sqlite.raw.exec(`INSERT INTO repos(owner,repo,repo_skill_count) VALUES ('org','directory',101)`)
       const first = await refreshRepositoryPurpose({
         db: sqlite.db,
         readEvidence: async () => evidence,

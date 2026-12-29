@@ -2,7 +2,7 @@
 import type { SkillImagePolicy } from './skill-md-render'
 import { describe, expect, it } from 'vitest'
 import { importImageProxyKey, signImageProxyUrl } from '#server/utils/image-proxy'
-import { parseSkillMd } from './skill-md-render'
+import { canReuseStoredSkillHtml, parseSkillMd } from './skill-md-render'
 
 describe('parseSkillMd', () => {
   it('opens a reference beside a root SKILL.md without dropping its first character', async () => {
@@ -246,4 +246,32 @@ license: MIT
       expect(doc.querySelector('a')?.textContent?.trim()).not.toBe('')
     })
   })
+})
+
+describe('skill section links', () => {
+  it('jumps to formatted headings, duplicate names and non-English text inside the preview', async () => {
+    const { html } = await parseSkillMd([
+      '[A](#step-2-choose-the-model) [B](#step-2-choose-the-model-1) [C](#caf%C3%A9)',
+      '### Step 2: Choose the **model**',
+      '### Step 2: Choose the model',
+      '## Café',
+    ].join('\n\n'))
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const targets = Array.from(doc.links, a => doc.getElementById(decodeURIComponent(a.hash.slice(1))))
+    expect(targets).toEqual(Array.from(doc.querySelectorAll('h3,h4')))
+  })
+
+  it('keeps preview destinations distinct from the Run command on the page', async () => {
+    const { html } = await parseSkillMd('[Instructions](#run)\n\n# Run')
+    const doc = new DOMParser().parseFromString(`<div id="run"></div>${html}`, 'text/html')
+    expect(doc.getElementById(doc.links[0]!.hash.slice(1))).toBe(doc.querySelector('h2'))
+  })
+})
+
+it('refreshes saved previews with section links that predate heading IDs', async () => {
+  const raw = '[Setup](#setup)\n\n## Setup'
+  const saved = { raw, html: '<p><a href="#setup">Setup</a></p><h3>Setup</h3>', frontmatter: '{}', sourceResolved: 1, skillNames: [], currentSkill: 'demo' }
+  expect(canReuseStoredSkillHtml(saved)).toBe(false)
+  const { html } = await parseSkillMd(raw)
+  expect(canReuseStoredSkillHtml({ ...saved, html })).toBe(true)
 })
