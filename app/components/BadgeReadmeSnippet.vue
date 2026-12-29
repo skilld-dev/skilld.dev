@@ -3,14 +3,16 @@ import type { SkillBadgeEmbedInput } from '~~/shared/skill-badge'
 import { escapeHtml } from '~~/shared/highlight'
 import { skillBadgeEmbed } from '~~/shared/skill-badge'
 
-const props = defineProps<Pick<SkillBadgeEmbedInput, 'owner' | 'repo' | 'name' | 'registryPath'>>()
+const {
+  owner,
+  repo,
+  name,
+  registryPath,
+  showLabel = true,
+  showLikes = false,
+} = defineProps<Pick<SkillBadgeEmbedInput, 'owner' | 'repo' | 'name' | 'registryPath' | 'showLabel' | 'showLikes'>>()
 
-const snippet = computed(() => skillBadgeEmbed({
-  owner: props.owner,
-  repo: props.repo,
-  name: props.name,
-  registryPath: props.registryPath,
-}))
+const snippet = computed(() => skillBadgeEmbed({ owner, repo, name, registryPath, showLabel, showLikes }))
 const escapedSnippet = computed(() => escapeHtml(snippet.value))
 const { copy, copied } = useClipboard()
 
@@ -36,7 +38,8 @@ function copySnippet(): void {
       Add to your README
     </h2>
     <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-      The badge links readers to this page. It shows the skilld mark and no counts, and it follows the reader's light or dark GitHub theme.
+      The badge links to <span class="break-all">skilld.dev{{ registryPath }}</span>.
+      It matches the reader's light or dark GitHub theme.
     </p>
     <div class="mt-3 flex items-start gap-2">
       <code

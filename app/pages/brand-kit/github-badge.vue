@@ -1,25 +1,24 @@
 <script setup lang="ts">
+import { repoHubPath, repoSkillPath } from '#shared/skill-routes'
 import GithubBadgePreview from './_GithubBadgePreview.vue'
 
 const showLikes = ref(false)
 const showLabel = ref(true)
 const target = ref<'repository' | 'skill'>('repository')
 const githubTheme = ref<'light' | 'dark'>('light')
-const badgeDestination = computed(() => target.value === 'repository'
-  ? 'skilld.dev/gh/jd-solanki/skills'
-  : 'skilld.dev/gh/jd-solanki/skills/setup-jd-solanki-skills')
 const badgeWidth = computed(() => (showLabel.value ? 153 : 81) + (showLikes.value ? 46 : 0))
 
-const readmeSnippetInput = {
-  owner: 'jd-solanki',
-  repo: 'skills',
-  name: 'skills',
-  registryPath: '/gh/jd-solanki/skills',
-}
+const owner = 'jd-solanki'
+const repo = 'ai'
+const name = 'setup-jd-solanki-skills'
+const repository = `${owner}/${repo}`
+const registryPath = computed(() => target.value === 'repository'
+  ? repoHubPath(owner, repo)
+  : repoSkillPath(owner, repo, name))
 
 useSeoMeta({
   title: 'GitHub badge · Brand kit',
-  description: 'Add the skilld badge to a README. It links readers to the Skill or Repository page and shows no counts.',
+  description: 'Add the skilld badge to a README. It links readers to the Skill or Repository page.',
   robots: 'index,follow',
 })
 
@@ -114,14 +113,14 @@ useHead({
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="readme-context-heading" class="text-xl font-semibold text-highlighted">
-            jd-solanki/skills
+            {{ repository }}
           </h2>
           <p class="data-label mt-2">
             README context
           </p>
         </div>
         <a
-          href="https://github.com/jd-solanki/skills/tree/main"
+          :href="`https://github.com/${repository}/tree/main`"
           target="_blank"
           rel="noopener noreferrer"
           class="font-mono text-sm text-muted underline decoration-default underline-offset-4 hover:text-default"
@@ -191,12 +190,12 @@ useHead({
             />
           </div>
           <p class="github-readme__meta mt-4 break-all font-mono text-xs">
-            Links to {{ badgeDestination }}
+            Links to skilld.dev{{ registryPath }}
           </p>
           <h4 class="github-readme__subtitle mt-8 text-lg font-semibold">
             Setup
           </h4>
-          <code class="github-readme__code mt-3 block w-fit max-w-full overflow-x-auto rounded-md border px-3 py-2 text-sm">npx skills@latest add jd-solanki/skills</code>
+          <code class="github-readme__code mt-3 block w-fit max-w-full overflow-x-auto rounded-md border px-3 py-2 text-sm">npx skills@latest add {{ repository }}</code>
         </div>
       </div>
     </section>
@@ -225,9 +224,18 @@ useHead({
     </section>
 
     <div class="mt-12 max-w-2xl">
-      <BadgeReadmeSnippet v-bind="readmeSnippetInput" />
+      <BadgeReadmeSnippet
+        :owner
+        :repo
+        :name
+        :registry-path="registryPath"
+        :show-label="showLabel"
+        :show-likes="showLikes"
+      />
       <p class="mt-3 text-sm leading-relaxed text-muted">
-        Replace <code class="font-mono text-xs">jd-solanki/skills</code> with your own <code class="font-mono text-xs">owner/repository</code>. Add a third segment for one Skill. The copy button on any Repository page fills it in for you.
+        Replace <code class="font-mono text-xs break-all">{{ target === 'skill' ? `${repository}/${name}` : repository }}</code>
+        with your own <code class="font-mono text-xs">{{ target === 'skill' ? 'owner/repository/skill' : 'owner/repository' }}</code>.
+        The copy button on any Repository page fills it in for you.
       </p>
     </div>
   </div>
