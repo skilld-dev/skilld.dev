@@ -6,7 +6,7 @@ import type {
 } from '../../shared/repository-index'
 
 export type RepositoryIndexResult
-  = | Extract<RepositoryIndexStatusResponse, { _tag: 'indexed' | 'held' | 'failed' }>
+  = | Extract<RepositoryIndexStatusResponse, { _tag: 'indexed' | 'held' | 'declined' | 'failed' }>
     | { _tag: 'timed_out', repository: GitHubRepository }
 
 export interface RepositoryIndexDependencies {

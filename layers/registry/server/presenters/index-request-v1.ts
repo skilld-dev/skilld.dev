@@ -74,7 +74,7 @@ export function presentIndexRequest(
     return presentIndexed(answer.repository, answer.skills, cards)
   if (answer._tag === 'queued')
     return presentQueued(answer.repository, id, answer.progress)
-  // The v1 contract has no held status, so the reason carries the difference.
+  // The v1 contract has no held or declined status, so the reason carries the difference.
   return {
     status: 'failed',
     owner: answer.repository.owner,

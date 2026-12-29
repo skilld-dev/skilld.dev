@@ -95,6 +95,21 @@ describe('repository indexing job state', () => {
     })
   })
 
+  it('reads a human rejection as declined', async () => {
+    const result = await readRepositoryJobState(jobDatabase({
+      payload: JSON.stringify({ _task: 'registry/repository-submission', operation: 'submit', owner: 'acme', repo: 'skills' }),
+      completed_at: null,
+      failed_at: 1,
+      last_error: 'repository_admission_rejected',
+      progress_job_id: null,
+      tree_sha: null,
+      next_offset: null,
+      total_skills: null,
+    }), 'job-1')
+
+    expect(result).toMatchObject({ _tag: 'declined', reason: 'A person reviewed this repository and decided not to index it.' })
+  })
+
   it('does not read a Skill path that contains the hold code as a hold', async () => {
     const result = await readRepositoryJobState(jobDatabase({
       payload: JSON.stringify({ _task: 'registry/repository-submission', operation: 'submit', owner: 'acme', repo: 'skills' }),

@@ -175,12 +175,12 @@ function retryRepositoryIndex(): void {
       </div>
 
       <div
-        v-else-if="state._tag === 'repository' && state.status._tag === 'held'"
+        v-else-if="state._tag === 'repository' && (state.status._tag === 'held' || state.status._tag === 'declined')"
         class="px-3 py-6"
         role="status"
       >
         <p class="text-sm text-highlighted">
-          This repository is waiting for review
+          {{ state.status._tag === 'held' ? 'This repository is waiting for review' : 'skilld will not index this repository' }}
         </p>
         <p class="mt-1 text-sm text-muted">
           {{ state.status.reason }}

@@ -11,6 +11,7 @@ const MIGRATIONS = [
   'migrations/0101_discovery_ledger_size_guard.sql',
   'migrations/0106_discovery_ledger_attempts.sql',
   'migrations/0107_discovery_ledger_gone.sql',
+  'migrations/0170_repository_admissions.sql',
 ]
 const NOW = 1_760_000_000
 

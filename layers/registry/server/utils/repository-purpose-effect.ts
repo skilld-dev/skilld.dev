@@ -210,9 +210,14 @@ export async function checkRepositoryPurposeAdmission(
       EXISTS(SELECT 1 FROM skill_repo_eligibility WHERE owner=?1 AND repo=?2 AND status='eligible') AS eligible,
       EXISTS(SELECT 1 FROM repo_trust_overrides WHERE owner=?1 AND repo=?2
         AND tier IN ('official','trusted-author','trusted-curator')
-        AND length(trim(reviewed_by))>0 AND length(trim(reason))>0) AS reviewed
-  `).bind(input.owner, input.repo).first<{ stored: number, eligible: number, reviewed: number }>()
-  if (row?.stored || row?.eligible || row?.reviewed || input.ownerVerified)
+        AND length(trim(reviewed_by))>0 AND length(trim(reason))>0) AS reviewed,
+      (SELECT decision FROM repository_admissions WHERE owner=?1 AND repo=?2) AS admission
+  `).bind(input.owner, input.repo).first<{ stored: number, eligible: number, reviewed: number, admission: 'admitted' | 'rejected' | null }>()
+  if (row?.stored || row?.eligible || row?.reviewed || row?.admission === 'admitted')
+    return { _tag: 'continue' as const }
+  if (row?.admission === 'rejected')
+    return { _tag: 'held' as const, reason: 'repository_admission_rejected' }
+  if (input.ownerVerified)
     return { _tag: 'continue' as const }
   const finding = await classify()
   if (finding._tag === 'source_missing')

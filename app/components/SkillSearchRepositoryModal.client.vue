@@ -76,8 +76,8 @@ const liveMessage = computed(() => {
     return progressLabel(task.progress)
   if (task._tag === 'indexed')
     return `${task.skills.length} ${task.skills.length === 1 ? 'skill is' : 'skills are'} ready in search. ${likeStatusLabel(task.likes._tag)}.`
-  if (task._tag === 'held')
-    return `Waiting for review. ${task.reason}`
+  if (task._tag === 'held' || task._tag === 'declined')
+    return `${taskLabel(task._tag)}. ${task.reason}`
   if (task._tag === 'failed')
     return `Indexing failed. ${task.reason}`
   return ''
@@ -91,11 +91,13 @@ function progressLabel(progress: RepositoryIndexProgress): string {
   return `Indexing ${progress.indexed} of ${progress.total} skill files`
 }
 
-function taskLabel(tag: 'indexing' | 'indexed' | 'held' | 'failed'): string {
+function taskLabel(tag: 'indexing' | 'indexed' | 'held' | 'declined' | 'failed'): string {
   if (tag === 'indexed')
     return 'Repository ready'
   if (tag === 'held')
     return 'Waiting for review'
+  if (tag === 'declined')
+    return 'Not indexed'
   if (tag === 'failed')
     return 'Repository failed'
   return 'Adding repository'
@@ -177,12 +179,12 @@ watch(repositoryTask, (task, previous) => {
       actions: [{ label: 'View', color: 'neutral', variant: 'outline', onClick: () => { repositoryModalOpen.value = true } }],
     })
   }
-  if (task._tag === 'held') {
+  if (task._tag === 'held' || task._tag === 'declined') {
     toast.add({
-      title: 'Waiting for review',
+      title: taskLabel(task._tag),
       description: task.reason,
       color: 'neutral',
-      icon: 'i-lucide-clock',
+      icon: task._tag === 'held' ? 'i-lucide-clock' : 'i-lucide-circle-minus',
     })
   }
   if (task._tag === 'failed') {
@@ -397,14 +399,14 @@ watch(repositoryTask, (task, previous) => {
             </p>
           </div>
 
-          <div v-else-if="repositoryTask._tag === 'held'" class="pt-5">
+          <div v-else-if="repositoryTask._tag === 'held' || repositoryTask._tag === 'declined'" class="pt-5">
             <div class="flex items-start gap-3">
               <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted">
-                <UIcon name="i-lucide-clock" class="size-5" aria-hidden="true" />
+                <UIcon :name="repositoryTask._tag === 'held' ? 'i-lucide-clock' : 'i-lucide-circle-minus'" class="size-5" aria-hidden="true" />
               </span>
               <div>
                 <p class="font-medium text-highlighted">
-                  This repository is waiting for review
+                  {{ repositoryTask._tag === 'held' ? 'This repository is waiting for review' : 'skilld will not index this repository' }}
                 </p>
                 <p class="mt-1 text-sm text-muted">
                   {{ repositoryTask.reason }}

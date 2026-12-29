@@ -129,7 +129,7 @@ export type RepositoryJobState
   = | { _tag: 'missing' }
     | { _tag: 'queued', repository: GitHubRepository, progress: RepositoryIndexProgress }
     | { _tag: 'complete', repository: GitHubRepository }
-    | { _tag: 'held', repository: GitHubRepository, reason: string }
+    | { _tag: 'held' | 'declined', repository: GitHubRepository, reason: string }
     | { _tag: 'failed', repository: GitHubRepository, reason: string }
 
 export async function readRepositoryJobState(
@@ -183,10 +183,12 @@ export async function readRepositoryJobState(
 function stoppedRepositoryJobState(
   repository: GitHubRepository,
   reason: string | null,
-): Extract<RepositoryJobState, { _tag: 'held' | 'failed' }> {
-  return reason === 'repository_purpose_review_required'
-    ? { _tag: 'held', repository, reason: REPOSITORY_HELD_MESSAGE }
-    : { _tag: 'failed', repository, reason: repositoryIndexFailureMessage(reason) }
+): Exclude<RepositoryJobState, { _tag: 'missing' | 'queued' | 'complete' }> {
+  if (reason === 'repository_purpose_review_required')
+    return { _tag: 'held', repository, reason: REPOSITORY_HELD_MESSAGE }
+  if (reason === 'repository_admission_rejected')
+    return { _tag: 'declined', repository, reason: REPOSITORY_DECLINED_MESSAGE }
+  return { _tag: 'failed', repository, reason: repositoryIndexFailureMessage(reason) }
 }
 
 function repositoryJobProgress(row: RepositoryJobRow): RepositoryIndexProgress {
@@ -219,6 +221,7 @@ function repositoryFromJobPayload(payload: string): GitHubRepository | null {
   }
 }
 
+const REPOSITORY_DECLINED_MESSAGE = 'A person reviewed this repository and decided not to index it.'
 const REPOSITORY_HELD_MESSAGE = 'A person needs to review this repository before skilld can index it. Trying again will not change that.'
 
 export function repositoryIndexFailureMessage(reason: string | null | undefined): string {

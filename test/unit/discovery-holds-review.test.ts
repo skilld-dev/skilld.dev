@@ -108,6 +108,15 @@ describe('listLedger reads the parked tail', () => {
     expect(held.map(entry => entry.repo).sort()).toEqual(['agent-skills', 'claude-red'])
   })
 
+  it('leaves out purpose holds, which a release cannot clear', async () => {
+    seed({ repo: 'agent-skills', skillCount: 202, heldReason: 'oversized' })
+    seed({ repo: 'unclear', skillCount: 1, heldReason: 'repository_purpose_review_required' })
+
+    const held = await listLedger({ db: db().db, status: 'pending', parked: 'held' })
+
+    expect(held.map(entry => entry.repo)).toEqual(['agent-skills'])
+  })
+
   it('carries the numbers the reviewer judges on', async () => {
     seed({ repo: 'agent-skills', skillCount: 202, heldReason: 'oversized', evidenceScore: 4200 })
 
