@@ -126,6 +126,8 @@ export default defineScheduledTask({
         reconciledRetried: reconciled.retried,
         reconciledRetriedPurpose: reconciled.retriedPurpose,
         reconciledHeldPurpose: reconciled.heldPurpose,
+        reconciledAdmitted: reconciled.admitted,
+        reconciledRejected: reconciled.rejected,
         reconcileStalled: reconciled.stalled,
         announced: announcement.announced,
         ingestError: ingest.error ? describeXError(ingest.error) : null,

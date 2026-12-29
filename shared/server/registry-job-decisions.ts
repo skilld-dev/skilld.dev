@@ -3,6 +3,7 @@ export const TERMINAL_DISCOVERY_REJECTION_REASONS = [
   'root_skill_unsupported',
   'trust_inputs_insufficient',
   'repository_purpose_review_required',
+  'repository_admission_rejected',
   'repo fetch 404',
   'repo fetch 410',
   'tree_truncated',

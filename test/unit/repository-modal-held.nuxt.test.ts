@@ -12,7 +12,7 @@ const modalStub = defineComponent({
   setup: (props, { slots }) => () => props.open ? h('div', slots.content?.()) : null,
 })
 
-async function mountModal(task: { _tag: 'held' | 'failed', repository: typeof repository, reason: string }) {
+async function mountModal(task: { _tag: 'held' | 'declined' | 'failed', repository: typeof repository, reason: string }) {
   registerEndpoint('/api/repos/acme/skills', () => ({}))
   const wrapper = await mountSuspended(defineComponent({
     setup() {
@@ -38,6 +38,13 @@ describe('repository index dialog', () => {
 
     expect(text).toContain('This repository is waiting for review')
     expect(text).toContain('A person needs to review it.')
+    expect(text).not.toContain('Retry indexing')
+  })
+
+  it('says a declined repository will not be indexed, with no Retry', async () => {
+    const text = await mountModal({ _tag: 'declined', repository, reason: 'A person decided not to index it.' })
+
+    expect(text).toContain('skilld will not index this repository')
     expect(text).not.toContain('Retry indexing')
   })
 

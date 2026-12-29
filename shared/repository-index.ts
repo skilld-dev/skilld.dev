@@ -38,9 +38,9 @@ export type RepositoryIndexStatusResponse
     repository: GitHubRepository
     skills: IndexedRepositorySkill[]
   }
-  /** Parked for a human admission decision. Another request gets the same answer. */
+  /** Waiting for a person's admission decision, or turned down by one. Another request gets the same answer. */
   | {
-    _tag: 'held'
+    _tag: 'held' | 'declined'
     repository: GitHubRepository
     reason: string
   }

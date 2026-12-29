@@ -94,7 +94,7 @@ export type RepositorySearchStatus
   = | { _tag: 'idle' }
     | { _tag: 'pending', progress: RepositoryIndexProgress }
     | { _tag: 'indexed', skills: IndexedRepositorySkill[] }
-    | { _tag: 'held', reason: string }
+    | { _tag: 'held' | 'declined', reason: string }
     | { _tag: 'error', reason: string }
 
 export type RepositoryLikeStatus
@@ -110,7 +110,7 @@ export type RepositoryIndexTask
       skills: IndexedRepositorySkill[]
       likes: RepositoryLikeStatus
     }
-    | { _tag: 'held', repository: GitHubRepository, reason: string }
+    | { _tag: 'held' | 'declined', repository: GitHubRepository, reason: string }
     | { _tag: 'failed', repository: GitHubRepository, reason: string }
 
 /**
@@ -222,8 +222,8 @@ function useSkillSearchInternal() {
       return { _tag: 'pending', progress: task.progress }
     if (task._tag === 'indexed')
       return { _tag: 'indexed', skills: task.skills }
-    if (task._tag === 'held')
-      return { _tag: 'held', reason: task.reason }
+    if (task._tag === 'held' || task._tag === 'declined')
+      return { _tag: task._tag, reason: task.reason }
     return { _tag: 'error', reason: task.reason }
   }
 
@@ -270,9 +270,9 @@ function useSkillSearchInternal() {
       if (controller.signal.aborted)
         return
       serverResults.value = res
-      // A hold ends outside this tab, so an indexed answer retires it.
+      // A review ends outside this tab, so an indexed answer retires its state.
       const answered = repository.value
-      if (res.repository?._tag === 'indexed' && answered && statusForRepository(answered)._tag === 'held')
+      if (res.repository?._tag === 'indexed' && answered && ['held', 'declined'].includes(statusForRepository(answered)._tag))
         repositoryTask.value = { _tag: 'idle' }
     }
     catch (error) {
@@ -521,7 +521,7 @@ function useSkillSearchInternal() {
     if (attempt !== repositoryAttempt)
       return
 
-    if (result._tag === 'held') {
+    if (result._tag === 'held' || result._tag === 'declined') {
       repositoryTask.value = result
       return
     }
