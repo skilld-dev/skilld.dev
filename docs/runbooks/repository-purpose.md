@@ -25,6 +25,7 @@ Software and Skill-pack findings continue through the existing rules. They earn 
 The leaderboard review surface covers individual Owners with discovered inventory.
 Use the query below for held findings outside that surface, including organizations and new submissions.
 Do not edit a machine finding as approval.
+The requester sees that the Repository is waiting for review. The site offers no Retry, because the same finding holds the next request.
 
 ```sql
 SELECT p.owner,p.repo,p.purpose,p.reason,p.evidence,p.source_commit
