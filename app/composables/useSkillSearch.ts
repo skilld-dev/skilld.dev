@@ -270,6 +270,10 @@ function useSkillSearchInternal() {
       if (controller.signal.aborted)
         return
       serverResults.value = res
+      // A hold ends outside this tab, so an indexed answer retires it.
+      const answered = repository.value
+      if (res.repository?._tag === 'indexed' && answered && statusForRepository(answered)._tag === 'held')
+        repositoryTask.value = { _tag: 'idle' }
     }
     catch (error) {
       // An aborted request is a superseded keystroke, not a failure.
@@ -353,11 +357,7 @@ function useSkillSearchInternal() {
     // the server said about it before the index started.
     const repositoryValue = repository.value
     const status = repositoryValue ? statusForRepository(repositoryValue) : null
-    // A hold ends outside this tab, so a newer indexed answer replaces it.
-    const holdCleared = status?._tag === 'held'
-      && !pending.value
-      && serverResults.value?.repository?._tag === 'indexed'
-    if (repositoryValue && status && status._tag !== 'idle' && !holdCleared) {
+    if (repositoryValue && status && status._tag !== 'idle') {
       return {
         _tag: 'repository',
         repository: repositoryValue,

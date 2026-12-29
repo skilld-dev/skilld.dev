@@ -136,6 +136,10 @@ describe('search results belong to the current query', () => {
     })
     await search.retry()
     expect(search.state.value).toMatchObject({ _tag: 'ready', repository: { repo: 'held-skills' } })
+
+    fetchMock.mockRejectedValueOnce(new Error('offline'))
+    await search.retry()
+    expect(search.state.value._tag).toBe('error')
   })
 
   it('answers a one-Skill Repository with its Skill row alone', async () => {
