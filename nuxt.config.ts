@@ -821,6 +821,12 @@ export default defineNuxtConfig({
 
   experimental: {
     early404: false,
+    // Nuxt 5 builds the client and the server at the same time, through one
+    // shared instance of Vite's CSS plugin. That plugin keeps one stylesheet
+    // per file, so one build could read the `main.css` the other had written.
+    // Its asset IDs are unknown there, and the deploy build failed with
+    // "Unable to get file name for unknown file".
+    parallelBuild: false,
     checkOutdatedBuildInterval: 5 * 60 * 1000,
   },
 
