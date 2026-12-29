@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SKILL_SLICE_SIZE, syncRepo } from '../../layers/registry/server/utils/sync-repo'
@@ -343,6 +344,7 @@ describe('syncRepo bounded working set', () => {
 
 function createDatabase(): Database.Database {
   const sqlite = new Database(':memory:')
+  sqlite.exec(readFileSync('migrations/0170_repository_admissions.sql', 'utf8'))
   sqlite.exec(`
     CREATE TABLE repos (
       owner TEXT NOT NULL, repo TEXT NOT NULL, default_branch TEXT, stars INTEGER NOT NULL DEFAULT 0,

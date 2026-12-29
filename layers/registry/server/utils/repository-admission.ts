@@ -49,7 +49,7 @@ export async function listHeldRepositories(
     FROM repository_purpose p
     WHERE p.purpose IN ('directory', 'mirror', 'uncertain')
       AND NOT EXISTS (SELECT 1 FROM skills s WHERE s.owner = p.owner AND s.repo = p.repo)
-      AND NOT EXISTS (SELECT 1 FROM repository_admissions a WHERE a.owner = p.owner AND a.repo = p.repo)
+      AND NOT EXISTS (SELECT 1 FROM repository_admissions a WHERE a.owner = LOWER(p.owner) AND a.repo = LOWER(p.repo))
       AND NOT EXISTS (
         SELECT 1 FROM skill_repo_eligibility e
         WHERE e.owner = p.owner AND e.repo = p.repo AND e.status = 'eligible'
@@ -93,8 +93,9 @@ function choiceProbability(answer: { choice: string, probabilities: unknown }): 
 }
 
 /**
- * Store the decision. `queueAdmittedRepositories` starts the index job, and
- * `reconcileLedger` moves the discovery rows.
+ * Store the decision under the lowercase name, because GitHub names ignore case
+ * and callers do not agree on one. `queueAdmittedRepositories` starts the index
+ * job, and `reconcileLedger` moves the discovery rows.
  */
 export async function recordRepositoryAdmission(
   db: D1Database,
@@ -110,7 +111,7 @@ export async function recordRepositoryAdmission(
       reviewed_by = excluded.reviewed_by,
       reviewed_at = excluded.reviewed_at,
       queued_at = NULL
-  `).bind(input.owner, input.repo, input.decision, input.reason, input.reviewedBy, now).run()
+  `).bind(input.owner.toLowerCase(), input.repo.toLowerCase(), input.decision, input.reason, input.reviewedBy, now).run()
 }
 
 const ADMISSION_BATCH_SIZE = 25

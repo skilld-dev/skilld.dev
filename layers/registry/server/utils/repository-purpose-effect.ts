@@ -211,7 +211,7 @@ export async function checkRepositoryPurposeAdmission(
       EXISTS(SELECT 1 FROM repo_trust_overrides WHERE owner=?1 AND repo=?2
         AND tier IN ('official','trusted-author','trusted-curator')
         AND length(trim(reviewed_by))>0 AND length(trim(reason))>0) AS reviewed,
-      (SELECT decision FROM repository_admissions WHERE owner=?1 AND repo=?2) AS admission
+      (SELECT decision FROM repository_admissions WHERE owner=LOWER(?1) AND repo=LOWER(?2)) AS admission
   `).bind(input.owner, input.repo).first<{ stored: number, eligible: number, reviewed: number, admission: 'admitted' | 'rejected' | null }>()
   if (row?.stored || row?.eligible || row?.reviewed || row?.admission === 'admitted')
     return { _tag: 'continue' as const }

@@ -33,7 +33,7 @@ The decision is one row in `repository_admissions`, with the reviewer, the reaso
 - **Admit** opens the gate for the whole Repository. `sync-reviewed-skill-repos` queues it within five minutes. It grants no trust tier, so it adds no search indexing and no place in the curated lists.
 - **Reject** keeps the Repository out. The requester sees that a person decided not to index it.
 
-A rejection also stops a verified Owner's submission. It never removes Skills that are already indexed.
+A rejection also stops a verified Owner's submission and sign-in scan. It never removes Skills that are already indexed.
 `reconcileLedger` applies the decision to parked discovery rows, so the discovery holds page does not list purpose holds.
 A positive `repo_trust_overrides` row also opens the gate. Record one only when a human approves that trust tier.
 The new job checks the human decision before calling Jev. The decision never changes the machine finding.
