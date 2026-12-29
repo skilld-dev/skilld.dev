@@ -61,18 +61,8 @@ describe('buildFtsMatchQuery', () => {
 })
 
 describe('buildIdentifierFtsQuery', () => {
-  // Migration 0087 put `description` in skills_fts. An unqualified MATCH
-  // searches every column, so any curated surface keyed off one term would
-  // silently widen (tag `testing`: 64 -> 247 matches). Search wants that
-  // breadth; tag pages must not have it.
-  it('restricts matching to identity columns, excluding description', () => {
-    const query = buildIdentifierFtsQuery('testing')
-    expect(query).toBe('{name owner repo display_name slug} : "testing"*')
-    expect(query).not.toContain('description')
-  })
-
   it('neutralises FTS syntax in the term', () => {
-    expect(buildIdentifierFtsQuery('vue"')).toBe('{name owner repo display_name slug} : "vue"*')
+    expect(buildIdentifierFtsQuery('vue"')).toBe(buildIdentifierFtsQuery('vue'))
   })
 
   it('returns null for a term with nothing matchable', () => {

@@ -62,9 +62,6 @@ export function buildFtsMatchQuery(search: string): string | null {
   return tokens.length ? tokens.map(token => `"${token}"*`).join(' OR ') : null
 }
 
-/** The FTS columns that describe a skill's identity rather than its prose. */
-const IDENTIFIER_FTS_COLUMNS = 'name owner repo display_name slug'
-
 /**
  * Build an FTS5 MATCH restricted to identifier columns.
  *
@@ -78,7 +75,9 @@ export function buildIdentifierFtsQuery(term: string): string | null {
   const cleaned = term.replace(FTS_SYNTAX_RE, '')
   if (!MATCHABLE_RE.test(cleaned))
     return null
-  return `{${IDENTIFIER_FTS_COLUMNS}} : "${cleaned}"*`
+  // Keep name prefixes such as gitflow. A prefix on the owner, repository
+  // or owner-qualified slug would tag every Skill from GitHub as Git.
+  return `{name display_name} : "${cleaned}"* OR {owner repo slug} : "${cleaned}"`
 }
 
 export interface RankedList {
