@@ -95,6 +95,21 @@ describe('repository indexing job state', () => {
     })
   })
 
+  it('does not read a Skill path that contains the hold code as a hold', async () => {
+    const result = await readRepositoryJobState(jobDatabase({
+      payload: JSON.stringify({ _task: 'registry/repository-submission', operation: 'submit', owner: 'acme', repo: 'skills' }),
+      completed_at: null,
+      failed_at: 1,
+      last_error: 'skill_parse_rejected:skills/repository_purpose_review_required/SKILL.md',
+      progress_job_id: null,
+      tree_sha: null,
+      next_offset: null,
+      total_skills: null,
+    }), 'job-1')
+
+    expect(result).toMatchObject({ _tag: 'failed', reason: 'A SKILL.md file could not be indexed.' })
+  })
+
   it.each([
     ['repo fetch 404', 'GitHub repository was not found.'],
     ['no_supported_skill_paths', 'No supported SKILL.md files were found.'],

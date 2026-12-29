@@ -353,7 +353,11 @@ function useSkillSearchInternal() {
     // the server said about it before the index started.
     const repositoryValue = repository.value
     const status = repositoryValue ? statusForRepository(repositoryValue) : null
-    if (repositoryValue && status && status._tag !== 'idle') {
+    // A hold ends outside this tab, so a newer indexed answer replaces it.
+    const holdCleared = status?._tag === 'held'
+      && !pending.value
+      && serverResults.value?.repository?._tag === 'indexed'
+    if (repositoryValue && status && status._tag !== 'idle' && !holdCleared) {
       return {
         _tag: 'repository',
         repository: repositoryValue,

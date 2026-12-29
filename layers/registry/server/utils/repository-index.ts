@@ -184,7 +184,7 @@ function stoppedRepositoryJobState(
   repository: GitHubRepository,
   reason: string | null,
 ): Extract<RepositoryJobState, { _tag: 'held' | 'failed' }> {
-  return reason?.includes('repository_purpose_review_required')
+  return reason === 'repository_purpose_review_required'
     ? { _tag: 'held', repository, reason: REPOSITORY_HELD_MESSAGE }
     : { _tag: 'failed', repository, reason: repositoryIndexFailureMessage(reason) }
 }

@@ -109,6 +109,35 @@ describe('search results belong to the current query', () => {
     expect(search.rows.value.map(row => row._tag)).toEqual(['repository', 'skill'])
   })
 
+  it('drops a saved hold once the server says the Repository is indexed', async () => {
+    const url = 'https://github.com/acme/held-skills'
+    const answer = {
+      kind: 'repository',
+      owner: 'acme',
+      understood: null,
+      items: [],
+      total: 0,
+      mode: null,
+    }
+    search.repositoryTask.value = {
+      _tag: 'held',
+      repository: { _tag: 'repository', owner: 'acme', repo: 'held-skills', url },
+      reason: 'A person needs to review this repository.',
+    }
+    fetchMock.mockResolvedValueOnce({ ...answer, repository: { _tag: 'not-indexed', owner: 'acme', repo: 'held-skills', url } })
+    await type(url)
+    await debounce()
+    expect(search.state.value).toMatchObject({ _tag: 'repository', status: { _tag: 'held' } })
+
+    fetchMock.mockResolvedValueOnce({
+      ...answer,
+      repository: { _tag: 'indexed', owner: 'acme', repo: 'held-skills', stars: 0, skillCount: 1, registryPath: '/gh/acme/held-skills' },
+      total: 1,
+    })
+    await search.retry()
+    expect(search.state.value).toMatchObject({ _tag: 'ready', repository: { repo: 'held-skills' } })
+  })
+
   it('answers a one-Skill Repository with its Skill row alone', async () => {
     fetchMock.mockResolvedValue({
       kind: 'repository',
