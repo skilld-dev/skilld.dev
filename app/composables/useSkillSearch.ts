@@ -94,6 +94,7 @@ export type RepositorySearchStatus
   = | { _tag: 'idle' }
     | { _tag: 'pending', progress: RepositoryIndexProgress }
     | { _tag: 'indexed', skills: IndexedRepositorySkill[] }
+    | { _tag: 'held', reason: string }
     | { _tag: 'error', reason: string }
 
 export type RepositoryLikeStatus
@@ -109,6 +110,7 @@ export type RepositoryIndexTask
       skills: IndexedRepositorySkill[]
       likes: RepositoryLikeStatus
     }
+    | { _tag: 'held', repository: GitHubRepository, reason: string }
     | { _tag: 'failed', repository: GitHubRepository, reason: string }
 
 /**
@@ -220,6 +222,8 @@ function useSkillSearchInternal() {
       return { _tag: 'pending', progress: task.progress }
     if (task._tag === 'indexed')
       return { _tag: 'indexed', skills: task.skills }
+    if (task._tag === 'held')
+      return { _tag: 'held', reason: task.reason }
     return { _tag: 'error', reason: task.reason }
   }
 
@@ -266,6 +270,10 @@ function useSkillSearchInternal() {
       if (controller.signal.aborted)
         return
       serverResults.value = res
+      // A hold ends outside this tab, so an indexed answer retires it.
+      const answered = repository.value
+      if (res.repository?._tag === 'indexed' && answered && statusForRepository(answered)._tag === 'held')
+        repositoryTask.value = { _tag: 'idle' }
     }
     catch (error) {
       // An aborted request is a superseded keystroke, not a failure.
@@ -512,6 +520,11 @@ function useSkillSearchInternal() {
     })
     if (attempt !== repositoryAttempt)
       return
+
+    if (result._tag === 'held') {
+      repositoryTask.value = result
+      return
+    }
 
     if (result._tag !== 'indexed') {
       repositoryTask.value = {

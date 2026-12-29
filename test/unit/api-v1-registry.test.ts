@@ -332,6 +332,13 @@ describe('index requests', () => {
     expect(producer.parse(indexing)).toMatchObject({ status: 'queued', id, progress: { stage: 'indexing', indexed: 50, total: 72 } })
     expect(producer.parse(failed)).toEqual({ status: 'failed', owner: 'vercel-labs', repository: 'agent-skills', reason: 'GitHub repository was not found.' })
   })
+
+  it('reports a held Repository inside the published contract, with the reason to stop retrying', () => {
+    const held = presentIndexRequest(id, { _tag: 'held', repository, reason: 'A person needs to review this repository.' }, new Map())
+
+    expect(indexRequestsV1.operations.get.response.body.producer.parse(held))
+      .toEqual({ status: 'failed', owner: 'vercel-labs', repository: 'agent-skills', reason: 'A person needs to review this repository.' })
+  })
 })
 
 /**

@@ -76,6 +76,8 @@ const liveMessage = computed(() => {
     return progressLabel(task.progress)
   if (task._tag === 'indexed')
     return `${task.skills.length} ${task.skills.length === 1 ? 'skill is' : 'skills are'} ready in search. ${likeStatusLabel(task.likes._tag)}.`
+  if (task._tag === 'held')
+    return `Waiting for review. ${task.reason}`
   if (task._tag === 'failed')
     return `Indexing failed. ${task.reason}`
   return ''
@@ -87,6 +89,16 @@ function progressLabel(progress: RepositoryIndexProgress): string {
   if (progress._tag === 'checking')
     return 'Checking GitHub'
   return `Indexing ${progress.indexed} of ${progress.total} skill files`
+}
+
+function taskLabel(tag: 'indexing' | 'indexed' | 'held' | 'failed'): string {
+  if (tag === 'indexed')
+    return 'Repository ready'
+  if (tag === 'held')
+    return 'Waiting for review'
+  if (tag === 'failed')
+    return 'Repository failed'
+  return 'Adding repository'
 }
 
 function likeStatusLabel(status: 'pending' | 'anonymous' | 'liked' | 'partial'): string {
@@ -165,6 +177,14 @@ watch(repositoryTask, (task, previous) => {
       actions: [{ label: 'View', color: 'neutral', variant: 'outline', onClick: () => { repositoryModalOpen.value = true } }],
     })
   }
+  if (task._tag === 'held') {
+    toast.add({
+      title: 'Waiting for review',
+      description: task.reason,
+      color: 'neutral',
+      icon: 'i-lucide-clock',
+    })
+  }
   if (task._tag === 'failed') {
     toast.add({
       title: 'Indexing failed',
@@ -223,7 +243,7 @@ watch(repositoryTask, (task, previous) => {
               @{{ repositoryOwner }}
             </NuxtLink>
             <p class="data-label mt-1" aria-live="polite">
-              {{ repositoryTask._tag === 'indexed' ? 'Repository ready' : repositoryTask._tag === 'failed' ? 'Repository failed' : 'Adding repository' }}
+              {{ taskLabel(repositoryTask._tag) }}
             </p>
           </div>
           <UButton
@@ -375,6 +395,22 @@ watch(repositoryTask, (task, previous) => {
               <UIcon name="i-lucide-circle-alert" class="size-4 shrink-0" aria-hidden="true" />
               {{ repositoryTask.likes.failed.length }} {{ repositoryTask.likes.failed.length === 1 ? 'like needs' : 'likes need' }} another attempt.
             </p>
+          </div>
+
+          <div v-else-if="repositoryTask._tag === 'held'" class="pt-5">
+            <div class="flex items-start gap-3">
+              <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted">
+                <UIcon name="i-lucide-clock" class="size-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p class="font-medium text-highlighted">
+                  This repository is waiting for review
+                </p>
+                <p class="mt-1 text-sm text-muted">
+                  {{ repositoryTask.reason }}
+                </p>
+              </div>
+            </div>
           </div>
 
           <div v-else class="pt-5">

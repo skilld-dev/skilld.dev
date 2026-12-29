@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  readRepositoryIndexStatus,
   readRepositoryJobState,
   repositoryIndexFailureMessage,
   submitRepositoryIndex,
@@ -67,6 +68,46 @@ describe('repository indexing job state', () => {
       _tag: 'queued',
       progress: { _tag: 'indexing', indexed: 50, total: 72 },
     })
+  })
+
+  it('reads a purpose hold as waiting for review, not as a failure to retry', async () => {
+    const failedJob = {
+      payload: JSON.stringify({
+        _task: 'registry/repository-submission',
+        operation: 'submit',
+        owner: 'acme',
+        repo: 'skills',
+      }),
+      exception: 'repository_purpose_review_required',
+    }
+    const db = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          first: async () => sql.includes('FROM failed_jobs') ? failedJob : null,
+        }),
+      }),
+    } as unknown as D1Database
+
+    expect(await readRepositoryIndexStatus(db, 'job-1')).toEqual({
+      _tag: 'held',
+      repository: { _tag: 'repository', owner: 'acme', repo: 'skills', url: 'https://github.com/acme/skills' },
+      reason: 'A person needs to review this repository before skilld can index it. Trying again will not change that.',
+    })
+  })
+
+  it('does not read a Skill path that contains the hold code as a hold', async () => {
+    const result = await readRepositoryJobState(jobDatabase({
+      payload: JSON.stringify({ _task: 'registry/repository-submission', operation: 'submit', owner: 'acme', repo: 'skills' }),
+      completed_at: null,
+      failed_at: 1,
+      last_error: 'skill_parse_rejected:skills/repository_purpose_review_required/SKILL.md',
+      progress_job_id: null,
+      tree_sha: null,
+      next_offset: null,
+      total_skills: null,
+    }), 'job-1')
+
+    expect(result).toMatchObject({ _tag: 'failed', reason: 'A SKILL.md file could not be indexed.' })
   })
 
   it.each([

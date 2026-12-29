@@ -38,6 +38,12 @@ export type RepositoryIndexStatusResponse
     repository: GitHubRepository
     skills: IndexedRepositorySkill[]
   }
+  /** Parked for a human admission decision. Another request gets the same answer. */
+  | {
+    _tag: 'held'
+    repository: GitHubRepository
+    reason: string
+  }
   | {
     _tag: 'failed'
     repository: GitHubRepository
