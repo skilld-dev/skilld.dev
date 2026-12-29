@@ -353,12 +353,6 @@ async function deleteAccount() {
                 metric="none"
                 surface="account-watching"
               >
-                <template #meta>
-                  <span class="inline-flex items-center gap-1.5">
-                    <UIcon name="i-lucide-activity" class="size-3.5" aria-hidden="true" />
-                    Watching for changes
-                  </span>
-                </template>
                 <template #actions>
                   <UButton
                     color="neutral"
@@ -402,11 +396,27 @@ async function deleteAccount() {
           <div class="mt-5 border-y border-default">
             <div class="flex items-start justify-between gap-4 py-4">
               <div>
-                <p class="text-sm font-medium">
-                  Weekly email
-                </p>
+                <div class="flex items-center gap-1.5">
+                  <p class="text-sm font-medium">
+                    Weekly email
+                  </p>
+                  <UPopover :content="{ side: 'top', align: 'start', sideOffset: 6 }">
+                    <button
+                      type="button"
+                      class="inline-flex size-5 items-center justify-center rounded text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+                      aria-label="About weekly email repeats"
+                    >
+                      <UIcon name="i-lucide-circle-help" class="size-3.5" aria-hidden="true" />
+                    </button>
+                    <template #content>
+                      <p class="max-w-60 p-3 text-xs leading-relaxed text-default">
+                        A Skill can return after 60 days.
+                      </p>
+                    </template>
+                  </UPopover>
+                </div>
                 <p class="mt-1 text-sm leading-relaxed text-muted">
-                  New trending Skills every Monday. A Skill can return after 60 days.
+                  New trending Skills every Monday.
                 </p>
               </div>
               <UBadge :label="me?.weekly_opt_in ? 'On' : 'Off'" color="neutral" variant="subtle" />
@@ -453,27 +463,21 @@ async function deleteAccount() {
                     :ui="{ base: 'min-h-11' }"
                   />
                 </UFormField>
-                <label class="flex min-h-11 items-start gap-3 text-sm">
+                <label class="flex min-h-11 items-center gap-3 text-sm">
                   <input
                     v-model="emailForm.weekly_opt_in"
                     type="checkbox"
-                    class="mt-0.5 size-4 accent-primary"
+                    class="size-4 accent-primary"
                   >
-                  <span>
-                    Send me the weekly email
-                    <span class="mt-0.5 block text-sm text-muted">Distinct trending Skills each Monday.</span>
-                  </span>
+                  <span>Send me the weekly email</span>
                 </label>
-                <label class="flex min-h-11 items-start gap-3 text-sm">
+                <label class="flex min-h-11 items-center gap-3 text-sm">
                   <input
                     v-model="emailForm.email_opt_in"
                     type="checkbox"
-                    class="mt-0.5 size-4 accent-primary"
+                    class="size-4 accent-primary"
                   >
-                  <span>
-                    Send me monthly Skill updates
-                    <span class="mt-0.5 block text-sm text-muted">Liked Skills and watched Repositories that changed.</span>
-                  </span>
+                  <span>Send me monthly Skill updates</span>
                 </label>
                 <UButton
                   class="min-h-11"

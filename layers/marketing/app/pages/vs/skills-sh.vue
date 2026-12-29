@@ -100,12 +100,6 @@ function sourceLabel(url: string): string {
         :aria-labelledby="`${reason.id}-heading`"
       >
         <div class="vs-row__words">
-          <p class="vs-row__label data-label">
-            <span class="vs-row__icon" aria-hidden="true">
-              <UIcon :name="reason.icon" class="size-4" />
-            </span>
-            {{ String(index + 1).padStart(2, '0') }} / {{ String(reasons.length).padStart(2, '0') }}
-          </p>
           <h2 :id="`${reason.id}-heading`" class="vs-row__title text-highlighted text-balance">
             {{ reason.title }}
           </h2>
@@ -299,26 +293,7 @@ function sourceLabel(url: string): string {
   }
 }
 
-.vs-row__label {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-/* The same icon tile as the homepage rows. */
-.vs-row__icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border: 1px solid var(--ui-border-accented);
-  border-radius: var(--ui-radius);
-  color: var(--ui-text-highlighted);
-}
-
 .vs-row__title {
-  margin-top: 0.5rem;
   font-size: clamp(1.5rem, 1.25rem + 1vw, 2rem);
   font-weight: 600;
   letter-spacing: -0.03em;

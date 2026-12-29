@@ -50,6 +50,7 @@ describe('toAnthropicMessagesRequest', () => {
     expect(payload).toEqual({
       model: 'claude-haiku-5-5',
       max_tokens: 800,
+      thinking: { type: 'disabled' },
       system: 'Find skills.',
       messages: [
         { role: 'user', content: 'debug memory leaks' },
@@ -128,6 +129,38 @@ describe('fromAnthropicMessagesResponse', () => {
 })
 
 describe('gateway transport', () => {
+  it.each([
+    ['openai', 'gateway'],
+    ['openai', 'direct'],
+    ['anthropic', 'gateway'],
+    ['anthropic', 'direct'],
+  ] as const)('omits credential-bearing response bodies for %s over %s', async (provider, transport) => {
+    const apiKey = 'fixture-credential'
+    const response = Response.json({
+      error: {
+        message: `Authentication failed for ${apiKey}`,
+        headers: { 'authorization': `Bearer ${apiKey}`, 'x-api-key': apiKey },
+        credential: 'opaque-provider-credential',
+      },
+    }, { status: 401 })
+    const deps = transport === 'gateway'
+      ? { ai: { gateway: () => ({ run: async () => response }) } }
+      : { fetch: async () => response }
+
+    const result = provider === 'openai'
+      ? createOpenAiDecisionsClient({ ...deps, apiKey })({
+          model: OPENAI_DECISION_MODEL,
+          input: '{}',
+          questions: [],
+        })
+      : createAnthropicChatModel({ ...deps, apiKey })({
+          messages: [{ role: 'user', content: 'hi' }],
+          max_completion_tokens: 100,
+        })
+
+    await expect(result).rejects.toEqual(new Error(`401: ${provider} gateway request failed`))
+  })
+
   it('routes Anthropic calls through the default Cloudflare AI Gateway binding with BYOK headers', async () => {
     const run = vi.fn(async () => Response.json({
       content: [{ type: 'text', text: '{"readings":[]}' }],
@@ -153,6 +186,7 @@ describe('gateway transport', () => {
       query: {
         model: ANTHROPIC_HAIKU_MODEL,
         max_tokens: 100,
+        thinking: { type: 'disabled' },
         messages: [{ role: 'user', content: 'hi' }],
       },
     })
@@ -192,7 +226,7 @@ describe('gateway transport', () => {
       model: OPENAI_DECISION_MODEL,
       input: '{}',
       questions: [],
-    })).rejects.toThrow('429: openai gateway request failed: rate limited')
+    })).rejects.toEqual(new Error('429: openai gateway request failed'))
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.openai.com/v1/decisions',
       expect.objectContaining({ method: 'POST' }),

@@ -25,15 +25,8 @@ const CRON = '*/15 * * * *'
  * Discovery poll: find repos the ecosystem is posting about on X, index them,
  * and record every one in the review ledger.
  *
- * WHY EVERY 15 MINUTES, AND WHY THAT COSTS ALMOST NOTHING.
- * The ingest passes a `since_id` cursor, so each published post is read
- * exactly once no matter how often this runs. Spend therefore tracks how much
- * the world posts (~250 matching posts/day, ~7.5k/month) and not the schedule.
- * Measured against a 2,000,000/month cap that is under half a percent. The
- * interval is chosen for freshness on the homepage, not for cost.
- *
- * The expensive half of the feature is `refresh-x-engagement`, which re-reads
- * posts to measure velocity. Cost controls live there.
+ * The search budget counts returned posts. X can also charge for their authors.
+ * Keep polling every 15 minutes so indexing continues after discovery pauses.
  *
  * Four steps per run, in order, each safe to fail independently:
  *   1. ingest      poll X, persist posts, write ledger rows
@@ -131,7 +124,10 @@ export default defineScheduledTask({
         reconciledIndexed: reconciled.indexed,
         reconciledEmpty: reconciled.empty,
         reconciledRetried: reconciled.retried,
+        reconciledRetriedPurpose: reconciled.retriedPurpose,
         reconciledHeldPurpose: reconciled.heldPurpose,
+        reconciledAdmitted: reconciled.admitted,
+        reconciledRejected: reconciled.rejected,
         reconcileStalled: reconciled.stalled,
         announced: announcement.announced,
         ingestError: ingest.error ? describeXError(ingest.error) : null,

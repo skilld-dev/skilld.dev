@@ -8,7 +8,6 @@ export interface ConvergenceMetric {
 
 export interface RegistryConvergenceSnapshot {
   sourceIdentity: ConvergenceMetric
-  historicalDiscovery: ConvergenceMetric
   abstractnessV3: ConvergenceMetric
 }
 
@@ -42,22 +41,6 @@ export const REGISTRY_CONVERGENCE_SQL = `
     AND EXISTS (
       SELECT 1 FROM skills s
       WHERE s.owner = r.owner AND s.repo = r.repo
-    );
-
-  SELECT COUNT(*) AS historical_staged
-  FROM discovery_candidates
-  WHERE source = 'historical_inventory';
-
-  SELECT COUNT(*) AS historical_unstaged
-  FROM repos r
-  WHERE r.broken_since IS NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM skills s
-      WHERE s.owner = r.owner AND s.repo = r.repo
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM discovery_candidates dc
-      WHERE dc.owner = r.owner AND dc.repo = r.repo
     );
 
   SELECT
@@ -116,27 +99,21 @@ function parseJson(value: string): unknown {
 
 export function parseRegistryConvergence(stdout: string): RegistryConvergenceParseResult {
   const value = parseJson(stdout)
-  if (!Array.isArray(value) || value.length !== 4)
+  if (!Array.isArray(value) || value.length !== 2)
     return { _tag: 'error', reason: 'malformed_d1_output' }
 
   const source = resultRow(value[0])
-  const staged = resultRow(value[1])
-  const unstaged = resultRow(value[2])
-  const abstractness = resultRow(value[3])
-  if (!source || !staged || !unstaged || !abstractness)
+  const abstractness = resultRow(value[1])
+  if (!source || !abstractness)
     return { _tag: 'error', reason: 'malformed_d1_output' }
 
   const sourceTotal = nonNegativeInteger(source, 'total_repos')
   const sourceCurrent = nonNegativeInteger(source, 'source_identified')
-  const historicalCurrent = nonNegativeInteger(staged, 'historical_staged')
-  const historicalRemaining = nonNegativeInteger(unstaged, 'historical_unstaged')
   const abstractnessTotal = nonNegativeInteger(abstractness, 'eligible')
   const abstractnessCurrent = nonNegativeInteger(abstractness, 'classifier_v3')
   if (sourceTotal === null
     || sourceCurrent === null
     || sourceCurrent > sourceTotal
-    || historicalCurrent === null
-    || historicalRemaining === null
     || abstractnessTotal === null
     || abstractnessCurrent === null
     || abstractnessCurrent > abstractnessTotal) {
@@ -150,11 +127,6 @@ export function parseRegistryConvergence(stdout: string): RegistryConvergencePar
         total: sourceTotal,
         current: sourceCurrent,
         remaining: sourceTotal - sourceCurrent,
-      },
-      historicalDiscovery: {
-        total: historicalCurrent + historicalRemaining,
-        current: historicalCurrent,
-        remaining: historicalRemaining,
       },
       abstractnessV3: {
         total: abstractnessTotal,

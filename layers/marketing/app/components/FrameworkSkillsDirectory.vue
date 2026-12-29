@@ -124,7 +124,7 @@ function showMore() {
           color="neutral"
           variant="outline"
           class="min-h-11"
-          :aria-label="`${framework} official site, opens in a new tab`"
+          :aria-label="`${websiteLabel}, opens in a new tab`"
         />
         <UButton
           to="/skills"

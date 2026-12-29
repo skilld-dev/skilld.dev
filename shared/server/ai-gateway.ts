@@ -13,8 +13,6 @@ export const ANTHROPIC_API_VERSION = '2023-06-01'
 export const ANTHROPIC_HAIKU_MODEL = 'claude-haiku-5-5'
 export const OPENAI_DECISION_MODEL = 'gpt-6-luna'
 
-const MAX_ERROR_BODY_CHARS = 300
-
 export interface AiGatewayBinding {
   gateway?: (id: string) => {
     run: (data: {
@@ -57,9 +55,8 @@ async function runGatewayJson(
       })
 
   if (!response.ok) {
-    const raw = await response.text().catch(() => '')
-    const snippet = raw.replace(/\s+/g, ' ').trim().slice(0, MAX_ERROR_BODY_CHARS)
-    throw new Error(`${response.status}: ${request.provider} gateway request failed${snippet ? `: ${snippet}` : ''}`)
+    // Provider error bodies can echo credentials. Only include safe transport metadata.
+    throw new Error(`${response.status}: ${request.provider} gateway request failed`)
   }
 
   return await response.json()
@@ -163,6 +160,7 @@ type AnthropicContentBlock = AnthropicTextBlock | AnthropicToolUseBlock | Anthro
 export interface AnthropicMessagesRequest {
   model: string
   max_tokens: number
+  thinking: { type: 'disabled' }
   system?: string
   messages: Array<{ role: 'user' | 'assistant', content: string | AnthropicContentBlock[] }>
   tools?: Array<{ name: string, description: string, input_schema: Record<string, unknown> }>
@@ -242,6 +240,9 @@ export function toAnthropicMessagesRequest(
   const payload: AnthropicMessagesRequest = {
     model,
     max_tokens: request.max_completion_tokens,
+    // Claude Haiku 5.5 enables adaptive thinking by default, which can spend a
+    // tight max_tokens budget on thinking blocks and emit no text block.
+    thinking: { type: 'disabled' },
     messages,
   }
   if (systemParts.length > 0)

@@ -99,6 +99,27 @@ describe('ai generation work', () => {
     expect(trim.mock.calls.map(([source]) => source)).toEqual(['# Embed'])
   })
 
+  it('does not trim completed sources when selecting missing work', async () => {
+    sqlite.prepare(`UPDATE skill_generated SET payload = json_set(payload, '$.promptVersion', ?)
+      WHERE owner = 'acme' AND repo = 'skills' AND name = 'paused-only' AND kind = 'abstractness'`)
+      .run(ABSTRACTNESS_PROMPT_VERSION)
+    const trim = vi.fn((source: string) => source.trim())
+    sqlite.function('trim', { varargs: true }, trim)
+
+    const embeddings = await selectMissingGeneratedSkills(db, 'embedding', 50)
+    expect(embeddings.map(skill => skill.name)).toEqual(['needs-embedding'])
+    expect(trim.mock.calls.map(([source]) => source)).toEqual(['# Embed'])
+
+    trim.mockClear()
+    const abstractness = await selectMissingGeneratedSkills(db, 'abstractness', 50)
+    expect(abstractness.map(skill => skill.name)).toEqual([
+      'needs-abstractness',
+      'needs-embedding',
+      'stale-classifier',
+    ])
+    expect(trim.mock.calls.map(([source]) => source)).not.toContain('# Paused')
+  })
+
   it('reports an idle catalog so the hourly submit can skip the ordered scans', async () => {
     // Every marker row here is stale or missing, so the counts must report
     // work: the abstractness markers carry an old prompt version even where

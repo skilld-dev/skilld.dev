@@ -34,7 +34,7 @@ const REPOSITORY_PURPOSE_INSTRUCTIONS = 'What does this repository primarily pub
 export const repositoryPurposeEvidenceSchema = z.object({
   owner: z.string().min(1).max(100),
   repo: z.string().min(1).max(100),
-  sourceCommit: z.string().regex(/^[a-f0-9]{40}$/),
+  sourceCommit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
   description: z.string().max(1000).nullable(),
   readme: z.object({ path: z.string().max(300), content: z.string().max(6000) }).nullable(),
   treeComplete: z.boolean(),
@@ -107,6 +107,9 @@ export function repositoryPurposeAnthropicRequest(evidence: RepositoryPurposeEvi
 }
 
 const probability = z.number().min(0).max(1)
+
+/** A finding, or an admission, needs at least this much of the answer behind it. */
+const CONFIDENT_PROBABILITY = 0.8
 
 const anthropicPurposeReplySchema = z.object({
   choice: z.enum(purposes),
@@ -194,6 +197,22 @@ const decisionsResponseSchema = z.object({
   answers: z.array(decisionAnswerSchema).length(1),
 })
 
+/**
+ * The AI gateway names a deterministic rejection `User Input Error`: the same
+ * input reproduces it on every attempt, so retrying the identical evidence
+ * burns the job's attempts for nothing. Measured in production:
+ * `AiGatewayError: 7003: User Input Error`. A push, a prompt change, or a
+ * model change produces different input, and only those are worth a retry.
+ * Everything else, such as the 7005 billing error, stays retryable.
+ */
+const GATEWAY_USER_INPUT_ERROR = /(?:AiGatewayError:|\[AI\] API error)\s*(\d+):\s*User Input Error/
+
+export function parseAiGatewayUserInputError(error: unknown): { code: number } | null {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+  const match = text.match(GATEWAY_USER_INPUT_ERROR)
+  return match ? { code: Number(match[1]) } : null
+}
+
 export interface RepositoryPurposeFinding {
   _tag: 'classified'
   purpose: RepositoryPurpose
@@ -232,7 +251,7 @@ export async function classifyRepositoryPurpose(
   const total = [...probabilities.values()].reduce((sum, value) => sum + value, 0)
   if (Math.abs(total - 1) > 0.02 || [...probabilities.values()].some(value => value > selected))
     return { _tag: 'rejected', reason: 'invalid_answer' }
-  const purpose = selected >= 0.8 ? answer.choice : 'uncertain'
+  const purpose = selected >= CONFIDENT_PROBABILITY ? answer.choice : 'uncertain'
   return {
     _tag: 'classified',
     ...base,
@@ -244,15 +263,33 @@ export async function classifyRepositoryPurpose(
   }
 }
 
+/**
+ * How much of an answer sits on the purposes the gate admits. The gate asks
+ * whether a person must look, and `software` and `skill-pack` both answer no,
+ * so an answer split between them is no reason to hold. Read alone, neither
+ * reached the threshold, and 473 of the 933 held repositories in December 2026
+ * waited on a choice that changed nothing.
+ */
+function admissibleProbability(answer: unknown): number {
+  const parsed = decisionAnswerSchema.safeParse(answer)
+  if (!parsed.success)
+    return 0
+  const total = parsed.data.probabilities
+    .filter(entry => entry.value === 'software' || entry.value === 'skill-pack')
+    .reduce((sum, entry) => sum + entry.probability, 0)
+  // 0.7 + 0.1 falls just under 0.8 in binary floating point.
+  return Number(total.toFixed(6))
+}
+
 export function decideRepositoryPurposeAdmission(input: {
-  purpose: RepositoryPurpose
+  answer: unknown
   hasStoredSkills: boolean
   humanEligible: boolean
   ownerVerified: boolean
 }): { _tag: 'continue' } | { _tag: 'held', reason: 'repository_purpose_review_required' } {
   if (input.hasStoredSkills || input.humanEligible || input.ownerVerified)
     return { _tag: 'continue' }
-  return input.purpose === 'directory' || input.purpose === 'mirror' || input.purpose === 'uncertain'
-    ? { _tag: 'held', reason: 'repository_purpose_review_required' }
-    : { _tag: 'continue' }
+  return admissibleProbability(input.answer) >= CONFIDENT_PROBABILITY
+    ? { _tag: 'continue' }
+    : { _tag: 'held', reason: 'repository_purpose_review_required' }
 }

@@ -1,5 +1,5 @@
 import type { ImageTargetError } from '#shared/image-proxy'
-import { isAvatarUrl, parseImageTarget, signedImageProxyUrl } from '#shared/image-proxy'
+import { avatarAtThumbnailSize, isAvatarUrl, parseImageTarget, signedImageProxyUrl } from '#shared/image-proxy'
 
 /** Largest image the proxy serves. */
 export const IMAGE_PROXY_MAX_BYTES = 5 * 1024 * 1024
@@ -61,7 +61,7 @@ export function parseImageProxyRequest(kind: string | undefined, query: Record<s
   if (kind === 'avatar') {
     if (!isAvatarUrl(target.url))
       return { _tag: 'NotFound', reason: 'not-avatar' }
-    return { _tag: 'Ok', request: { _tag: 'avatar', target: target.url } }
+    return { _tag: 'Ok', request: { _tag: 'avatar', target: avatarAtThumbnailSize(target.url) } }
   }
   if (typeof query.sig !== 'string' || !/^[\w-]{43}$/.test(query.sig))
     return { _tag: 'NotFound', reason: 'bad-signature' }

@@ -137,14 +137,9 @@ async function retryQueue(decision: ReviewDecision) {
 <template>
   <div class="space-y-8">
     <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div>
-        <h1 class="text-2xl font-semibold">
-          Repository reviews
-        </h1>
-        <p class="mt-1 max-w-2xl text-sm leading-relaxed text-muted">
-          Individual GitHub user repositories only. Their primary purpose must be publishing reusable, generic agent skills.
-        </p>
-      </div>
+      <h1 class="text-2xl font-semibold">
+        Repository reviews
+      </h1>
       <UButton
         label="Refresh"
         icon="i-lucide-refresh-cw"
@@ -201,14 +196,9 @@ async function retryQueue(decision: ReviewDecision) {
 
     <section v-else aria-labelledby="pending-reviews-heading">
       <div class="flex items-end justify-between gap-4">
-        <div>
-          <p class="font-mono text-xs uppercase tracking-wider text-muted">
-            Pending
-          </p>
-          <h2 id="pending-reviews-heading" class="mt-2 text-xl font-semibold">
-            Inventory candidates
-          </h2>
-        </div>
+        <h2 id="pending-reviews-heading" class="text-xl font-semibold">
+          Inventory candidates
+        </h2>
         <span class="font-mono text-xs text-muted">{{ candidates.length }} waiting</span>
       </div>
 

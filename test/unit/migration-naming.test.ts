@@ -72,6 +72,10 @@ describe('migration naming', () => {
     ])
 
     expect(result).toEqual({ _tag: 'ok' })
+    expect(verifyMigrationNaming([
+      '0165_perf_d1_read_indexes.sql',
+      '0167_repository_purpose_commit_ids.sql',
+    ])).toEqual({ _tag: 'ok' })
   })
 
   it('still reports a gap at a number nobody reserved', () => {

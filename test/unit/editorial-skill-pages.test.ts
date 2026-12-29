@@ -4,21 +4,17 @@ import { listOutcomeSitemapEntries } from '../../layers/registry/server/utils/ou
 import { resolveSkillsRoute } from '../../layers/registry/server/utils/skills-route-policy'
 
 /**
- * `/skills/best` is a static page sharing a path prefix with the `[cluster]`
- * dynamic route, and `/skills/**` is excluded from the pages sitemap. Both of
- * those bite silently: the route policy 404s any `/skills/<one-segment>` it does
- * not know, and a page absent from the outcome sitemap is indexable but never
- * announced.
+ * The static editorial routes share a prefix with `[cluster]`. They need to
+ * pass the route policy and appear in the skills sitemap.
  */
 describe('editorial skill pages', () => {
-  it('lets the route policy through instead of 404ing it', () => {
-    expect(resolveSkillsRoute('/skills/best', '')).toEqual({ _tag: 'pass' })
+  it.each(['/skills/best', '/skills/stats'])('lets %s through the route policy', (path) => {
+    expect(resolveSkillsRoute(path, '')).toEqual({ _tag: 'pass' })
   })
 
-  it('announces the page in the sitemap', () => {
-    const locations = listOutcomeSitemapEntries().map(entry => entry.loc)
-
-    expect(locations).toContain('/skills/best')
+  it.each(['/skills/best', '/skills/stats'])('lists %s once in the sitemap', (path) => {
+    const matches = listOutcomeSitemapEntries().filter(entry => entry.loc === path)
+    expect(matches).toHaveLength(1)
   })
 
   it('still lists every category alongside it', () => {

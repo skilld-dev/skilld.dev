@@ -46,15 +46,63 @@ export function weekOf(now: Date): string {
   return monday.toISOString().slice(0, 10)
 }
 
-async function readJson(url: string, fetchImpl: typeof fetch, init?: RequestInit): Promise<unknown> {
-  const response = await fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(30_000) })
-  if (!response.ok)
-    throw new Error(`Social API request failed: HTTP ${response.status}`)
-  return response.json()
+const REQUEST_TIMEOUT_MS = 120_000
+/** One initial attempt plus bounded retries for idempotent GET calls only. */
+const IDEMPOTENT_ATTEMPTS = 3
+const RETRY_BACKOFF_MS = 2_000
+const TRANSIENT_STATUS = new Set([408, 429, 500, 502, 503, 504])
+
+export class WeeklySocialRequestError extends Error {
+  readonly phase: string
+  constructor(phase: string, message: string, options?: { cause?: unknown }) {
+    super(`${phase} request failed: ${message}`, options)
+    this.name = 'WeeklySocialRequestError'
+    this.phase = phase
+  }
 }
 
-export async function loadWeeklySocial({ now, fetchImpl = fetch }: { now: Date, fetchImpl?: typeof fetch }) {
-  const feed = feedSchema.parse(await readJson('https://skilld.dev/api/feed/trending?window=168&limit=20', fetchImpl))
+const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+
+/** Timeouts and lost connections are worth a retry; a protocol error is not. */
+function isTransientNetworkError(error: unknown): boolean {
+  return error instanceof Error && ['TimeoutError', 'AbortError', 'TypeError'].includes(error.name)
+}
+
+interface ReadJsonOptions {
+  phase: string
+  init?: RequestInit
+  retries?: number
+  sleep?: (ms: number) => Promise<void>
+}
+
+async function readJson(url: string, fetchImpl: typeof fetch, { phase, init, retries = 0, sleep = defaultSleep }: ReadJsonOptions): Promise<unknown> {
+  let cause: unknown
+  for (let attempt = 1; attempt <= retries + 1; attempt++) {
+    try {
+      const response = await fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      if (response.ok)
+        return await response.json()
+      cause = new Error(`Social API request failed: HTTP ${response.status}`)
+      if (attempt <= retries && TRANSIENT_STATUS.has(response.status)) {
+        await sleep(RETRY_BACKOFF_MS * 2 ** (attempt - 1))
+        continue
+      }
+      break
+    }
+    catch (error) {
+      cause = error
+      if (attempt <= retries && isTransientNetworkError(error)) {
+        await sleep(RETRY_BACKOFF_MS * 2 ** (attempt - 1))
+        continue
+      }
+      break
+    }
+  }
+  throw new WeeklySocialRequestError(phase, cause instanceof Error ? cause.message : String(cause), { cause })
+}
+
+export async function loadWeeklySocial({ now, fetchImpl = fetch, sleep = defaultSleep }: { now: Date, fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void> }) {
+  const feed = feedSchema.parse(await readJson('https://skilld.dev/api/feed/trending?window=168&limit=20', fetchImpl, { phase: 'trending feed', retries: IDEMPOTENT_ATTEMPTS - 1, sleep }))
   const age = now.getTime() / 1000 - feed.computedAt
   if (age > 3600 || age < -60)
     throw new Error('Trending feed is stale')
@@ -71,7 +119,7 @@ export async function loadWeeklySocial({ now, fetchImpl = fetch }: { now: Date, 
     if (row.evidence === null)
       continue
     const path = [row.owner, row.repo, row.name].map(encodeURIComponent).join('/')
-    const detail = detailSchema.parse(await readJson(`https://skilld.dev/api/v1/skills/${path}`, fetchImpl))
+    const detail = detailSchema.parse(await readJson(`https://skilld.dev/api/v1/skills/${path}`, fetchImpl, { phase: 'skill detail', retries: IDEMPOTENT_ATTEMPTS - 1, sleep }))
     const source = new URL(detail.sourceUrl)
     const repository = new URL(detail.repositoryUrl)
     if (source.origin !== 'https://github.com'
@@ -202,31 +250,38 @@ export function parseSocialDestination(destination: 'x' | 'discord', env: Record
   }
 }
 
-export async function verifySocialDestination(destination: SocialDestination, fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function verifySocialDestination(destination: SocialDestination, fetchImpl: typeof fetch = fetch, sleep = defaultSleep): Promise<void> {
   if (destination._tag === 'x') {
     const url = 'https://api.x.com/2/users/me'
     const user = z.object({ data: z.object({ username: z.string() }) }).parse(await readJson(url, fetchImpl, {
-      headers: { authorization: oauthHeader('GET', url, destination.credentials) },
+      phase: 'destination verification',
+      retries: IDEMPOTENT_ATTEMPTS - 1,
+      sleep,
+      init: { headers: { authorization: oauthHeader('GET', url, destination.credentials) } },
     }))
     if (user.data.username.toLowerCase() !== destination.username.toLowerCase())
       throw new Error('X credentials belong to another account')
   }
   else {
-    const webhook = z.object({ guild_id: z.string(), channel_id: z.string() }).parse(await readJson(destination.webhookUrl, fetchImpl))
+    const webhook = z.object({ guild_id: z.string(), channel_id: z.string() }).parse(await readJson(destination.webhookUrl, fetchImpl, { phase: 'destination verification', retries: IDEMPOTENT_ATTEMPTS - 1, sleep }))
     if (webhook.guild_id !== '931135234261532713' || webhook.channel_id !== destination.channelId)
       throw new Error('Discord webhook belongs to another server or channel')
   }
 }
 
-export async function publishWeeklySocial(destination: SocialDestination, post: ReturnType<typeof buildWeeklySocial>, fetchImpl: typeof fetch = fetch) {
+export async function publishWeeklySocial(destination: SocialDestination, post: ReturnType<typeof buildWeeklySocial>, fetchImpl: typeof fetch = fetch, sleep = defaultSleep) {
   if (post._tag === 'empty')
     return { _tag: 'skipped' as const }
-  await verifySocialDestination(destination, fetchImpl)
+  await verifySocialDestination(destination, fetchImpl, sleep)
   const url = destination._tag === 'x' ? 'https://api.x.com/2/tweets' : `${destination.webhookUrl}?wait=true`
+  // The send is un-retried: the claim design treats an uncertain send as unrepeatable.
   const response = await readJson(url, fetchImpl, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...(destination._tag === 'x' ? { authorization: oauthHeader('POST', url, destination.credentials) } : {}) },
-    body: JSON.stringify(destination._tag === 'x' ? post.x : post.discord),
+    phase: 'send',
+    init: {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(destination._tag === 'x' ? { authorization: oauthHeader('POST', url, destination.credentials) } : {}) },
+      body: JSON.stringify(destination._tag === 'x' ? post.x : post.discord),
+    },
   })
   const id = destination._tag === 'x'
     ? z.object({ data: z.object({ id: z.string() }) }).parse(response).data.id

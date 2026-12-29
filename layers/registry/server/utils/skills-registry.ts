@@ -439,10 +439,8 @@ export async function querySkills(event: H3Event, opts: SkillsQuery): Promise<Sk
     .prepare(`SELECT ${countExpression} as total ${FROM_SKILLS_JOIN_REPOS} ${where}`)
     .bind(...params)
 
-  // Rank owner representatives with keys and sort columns only. Read card
-  // metadata after paging, so descriptions and author lookups never enter
-  // the window's sorter. The repo count also runs only for returned rows.
-  const pageSelectRow = includeDependencies ? `${SELECT_SKILL_ROW_BASE}, s.rendered_raw` : SELECT_SKILL_ROW_BASE
+  // Rank and page with keys and sort columns only. Hydrate descriptions, bodies,
+  // owner names, and repo counts after LIMIT so they never enter the sorter.
   const dataStmt = db
     .prepare(uniqueOwners
       ? `WITH ranked_skills AS (
@@ -461,13 +459,17 @@ export async function querySkills(event: H3Event, opts: SkillsQuery): Promise<Sk
         JOIN skills s ON s.owner = paged.owner AND s.repo = paged.repo AND s.name = paged.name
         ${JOIN_REPOS_SQL}
         ORDER BY ${orderBy}`
-      : `SELECT paged.*, ${repoSkillCountSql('paged')}
+      : `SELECT ${selectSkillRow}
         FROM (
-          SELECT ${pageSelectRow} ${FROM_SKILLS_JOIN_REPOS} ${where}
+          SELECT s.owner, s.repo, s.name
+          ${FROM_SKILLS_JOIN_REPOS}
+          ${where}
           ORDER BY ${orderBy}
           LIMIT ? OFFSET ?
         ) paged
-        ORDER BY ${rankedOrderBy}`)
+        JOIN skills s ON s.owner = paged.owner AND s.repo = paged.repo AND s.name = paged.name
+        ${JOIN_REPOS_SQL}
+        ORDER BY ${orderBy}`)
     .bind(...params, limit, offset)
 
   // Facets: top owners from filtered results

@@ -55,12 +55,9 @@ defineOgImage('Page.takumi', {
       ← All skills
     </NuxtLink>
 
-    <div class="mt-4 flex items-center gap-3">
-      <UIcon name="i-lucide-tag" class="size-5 text-muted" />
-      <h1 class="font-mono text-2xl sm:text-3xl font-medium tracking-tight">
-        {{ tag.label }}
-      </h1>
-    </div>
+    <h1 class="mt-4 font-mono text-2xl sm:text-3xl font-medium tracking-tight">
+      {{ tag.label }}
+    </h1>
     <p class="mt-3 text-sm text-muted max-w-xl leading-relaxed">
       {{ tag.description }}
     </p>
@@ -135,7 +132,6 @@ defineOgImage('Page.takumi', {
             :to="`/skills/tag/${r.slug}`"
             class="inline-flex items-center gap-1 rounded-md border border-default bg-muted/40 px-2 py-1 font-mono text-xs text-muted hover:text-default hover:border-inverted/30 transition-colors"
           >
-            <UIcon name="i-lucide-tag" class="size-3" />
             {{ r.label }}
             <span class="text-default/40 tabular-nums">{{ r.count }}</span>
           </NuxtLink>

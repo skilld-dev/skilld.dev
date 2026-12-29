@@ -38,6 +38,12 @@ export type RepositoryIndexStatusResponse
     repository: GitHubRepository
     skills: IndexedRepositorySkill[]
   }
+  /** Waiting for a person's admission decision, or turned down by one. Another request gets the same answer. */
+  | {
+    _tag: 'held' | 'declined'
+    repository: GitHubRepository
+    reason: string
+  }
   | {
     _tag: 'failed'
     repository: GitHubRepository

@@ -297,7 +297,7 @@ useSchemaOrg(computed(() => {
               variant="subtle"
               :color="isUser ? 'primary' : 'neutral'"
               size="xs"
-              class="font-mono uppercase tracking-wider !text-default"
+              class="font-mono !text-default"
             />
           </div>
 
@@ -368,7 +368,7 @@ useSchemaOrg(computed(() => {
             v-if="fingerprint"
             class="mt-2 font-mono text-xs text-muted"
           >
-            <span class="uppercase tracking-widest">Mostly</span>
+            <span>Mostly</span>
             <span class="mx-1.5 opacity-50">·</span>
             <span>{{ fingerprint }}</span>
           </p>

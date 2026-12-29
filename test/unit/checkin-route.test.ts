@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import handler from '../../layers/identity/server/api/internal/checkin.get'
 
 const boundary = vi.hoisted(() => ({ config: { checkinToken: 'secret' }, env: undefined as any, run: vi.fn() }))
-vi.mock('nitropack/runtime', () => ({ useRuntimeConfig: () => boundary.config }))
+vi.mock('nitro/runtime-config', () => ({ useRuntimeConfig: () => boundary.config }))
 vi.mock('@harlan-zw/nuxt-cloudflare/bindings', () => ({ resolveCloudflareBindings: () => boundary.env }))
 vi.mock('../../layers/identity/server/utils/daily-health-check', () => ({ buildDailyHealthCheck: vi.fn(), frontDoorFetcher: vi.fn() }))
 vi.mock('../../layers/identity/server/utils/daily-health-checkin', () => ({ runDailyHealthChecks: boundary.run }))

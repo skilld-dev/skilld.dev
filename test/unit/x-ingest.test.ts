@@ -1,7 +1,7 @@
 import type { XClient, XPage, XPost, XResult } from '../../shared/server/x-client'
 import type { SqliteD1 } from './helpers/d1-sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { X_SEARCH_PAGE_SIZE, ZERO_METRICS } from '../../shared/server/x-client'
+import { ZERO_METRICS } from '../../shared/server/x-client'
 import {
   CURSOR_STALE_MARGIN_SECONDS,
   DAILY_DISCOVERY_READ_BUDGET,
@@ -385,18 +385,16 @@ describe('ingestXMentions daily read budget', () => {
     }
   }
 
-  it('never asks for more posts than the budget has left', async () => {
-    // Bounded by whichever is smaller: X caps a page at 100, and the budget
-    // now sits above that, so the page size governs the first request.
-    const { client, maxResults } = stubClient([pageOf(1, 100)])
+  it('limits a full day of discovery to 20 posts even on a cold start', async () => {
+    const { client, maxResults } = stubClient([pageOf(20, 100), pageOf(10, 500)])
     await ingestXMentions({ db: db().db, client, now: NOW })
-    expect(maxResults[0]).toBe(Math.min(X_SEARCH_PAGE_SIZE, DAILY_DISCOVERY_READ_BUDGET))
+    expect(maxResults).toEqual([20])
   })
 
   it('shrinks the last request to whatever budget remains', async () => {
     // The real guard: once most of the budget is gone, the next page must ask
     // only for the remainder, never a full 100 that would overspend.
-    const spentAlready = DAILY_DISCOVERY_READ_BUDGET - 40
+    const spentAlready = DAILY_DISCOVERY_READ_BUDGET - 12
     db().raw.prepare(
       `INSERT INTO x_ingest_cursor (query_key, since_id, last_run_at, last_result_count, posts_read_total, budget_day, budget_spent)
        VALUES ('discovery-v1', NULL, ?, 0, 0, ?, ?)`,
@@ -404,7 +402,7 @@ describe('ingestXMentions daily read budget', () => {
 
     const { client, maxResults } = stubClient([pageOf(1, 100)])
     await ingestXMentions({ db: db().db, client, now: NOW })
-    expect(maxResults[0]).toBe(40)
+    expect(maxResults[0]).toBe(12)
   })
 
   it('stops paging once the budget is spent, and says so', async () => {

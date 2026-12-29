@@ -107,17 +107,9 @@ useSeoMeta({
 <template>
   <section class="mx-auto w-full max-w-lg">
     <div class="rounded-lg border border-default p-6 sm:p-8">
-      <div class="flex items-start gap-3">
-        <UIcon name="i-lucide-terminal" class="mt-1 size-6 text-primary" aria-hidden="true" />
-        <div>
-          <h1 class="font-mono text-lg font-medium">
-            Authorize skilld CLI
-          </h1>
-          <p class="mt-2 text-sm text-muted leading-relaxed">
-            Connect this command-line session to your skilld account.
-          </p>
-        </div>
-      </div>
+      <h1 class="font-mono text-lg font-medium">
+        Authorize skilld CLI
+      </h1>
 
       <div v-if="status === 'loading'" class="mt-6 flex items-center gap-2 text-sm text-muted">
         <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" aria-hidden="true" />

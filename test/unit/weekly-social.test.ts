@@ -152,3 +152,63 @@ describe('posting identity', () => {
     expect(() => assertWeeklyClaim(artifact, expectedClaim)).toThrow('This run does not own the weekly claim')
   })
 })
+
+describe('request resilience', () => {
+  const noSleep = () => Promise.resolve()
+  const timeout = Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })
+
+  it('retries a timed out trending feed request and tags the phase on failure', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(timeout)
+      .mockRejectedValueOnce(timeout)
+      .mockResolvedValueOnce(Response.json({ computedAt: now.getTime() / 1000, namedSkills: [row] }))
+      .mockResolvedValueOnce(Response.json(detail))
+    const result = await loadWeeklySocial({ now, fetchImpl, sleep: noSleep })
+    expect(result.skills).toEqual([skill])
+    expect(fetchImpl).toHaveBeenCalledTimes(4)
+  })
+
+  it('retries a transient server error from the trending feed', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ computedAt: now.getTime() / 1000, namedSkills: [row] }))
+      .mockResolvedValueOnce(Response.json(detail))
+    expect((await loadWeeklySocial({ now, fetchImpl, sleep: noSleep })).skills).toEqual([skill])
+  })
+
+  it('exhausts bounded retries before tagging the error with its phase', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(timeout)
+    const error = await loadWeeklySocial({ now, fetchImpl, sleep: noSleep }).catch((thrown: unknown) => thrown)
+    expect(error).toMatchObject({ phase: 'trending feed', name: 'WeeklySocialRequestError' })
+    expect((error as Error).message).toContain('trending feed')
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not retry a permanent client error', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 404 }))
+    const error = await loadWeeklySocial({ now, fetchImpl, sleep: noSleep }).catch((thrown: unknown) => thrown)
+    expect(error).toMatchObject({ phase: 'trending feed' })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries the destination verification but never the send', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('', { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ guild_id: '931135234261532713', channel_id: '2' }))
+      .mockResolvedValueOnce(Response.json({ id: '123' }))
+    const destination = { _tag: 'discord' as const, webhookUrl: 'https://discord.com/api/webhooks/1/token', channelId: '2' }
+    const result = await publishWeeklySocial(destination, buildWeeklySocial([skill], now), fetchImpl, noSleep)
+    expect(result).toEqual({ _tag: 'sent', id: '123' })
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+  })
+
+  it('tags a failed send with the send phase after its only attempt', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ guild_id: '931135234261532713', channel_id: '2' }))
+      .mockRejectedValueOnce(timeout)
+    const destination = { _tag: 'discord' as const, webhookUrl: 'https://discord.com/api/webhooks/1/token', channelId: '2' }
+    const error = await publishWeeklySocial(destination, buildWeeklySocial([skill], now), fetchImpl, noSleep).catch((thrown: unknown) => thrown)
+    expect(error).toMatchObject({ phase: 'send' })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+})

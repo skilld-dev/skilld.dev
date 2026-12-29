@@ -78,6 +78,42 @@ it.each([
   expect(boundary.command.mock.calls.filter(([, , args]) => args.includes('SELECT name FROM sqlite_master WHERE type = \'table\' ORDER BY name'))).toHaveLength(1)
 })
 
+it('counts terminal Repository outcomes apart from failed jobs', async () => {
+  const now = new Date('2026-12-12T10:00:00Z')
+  const since = new Date('2026-12-11T10:00:00Z')
+  const root = await mkdtemp(join(tmpdir(), 'skilld-checkin-failed-jobs-'))
+  roots.push(root)
+  await mkdir(join(root, 'shared/server'), { recursive: true })
+  await mkdir(join(root, 'migrations'))
+  await writeFile(join(root, 'shared/server/x-ingest.ts'), 'export const DAILY_DISCOVERY_READ_BUDGET = 400\nconst MIN_SEARCH_PAGE_SIZE = 10')
+  const db = new Database(':memory:')
+  db.exec(`
+    CREATE TABLE failed_jobs (queue TEXT, job_type TEXT, exception TEXT, failed_at INTEGER);
+    INSERT INTO failed_jobs VALUES
+      ('repo-review-sync', 'registry/repository-submission', 'repository_purpose_review_required', unixepoch('2026-12-12T08:00:00Z')),
+      ('repo-review-sync', 'registry/repository-submission', 'skill_parse_rejected:skills/one/SKILL.md', unixepoch('2026-12-12T08:00:00Z')),
+      ('repo-sync', 'registry/repo-maintenance', 'repo fetch 404', unixepoch('2026-12-12T08:00:00Z')),
+      ('repo-review-sync', 'registry/repository-purpose', 'Error: invalid_answer', unixepoch('2026-12-12T09:00:00Z')),
+      ('repo-review-sync', 'registry/repository-purpose', 'Error: invalid_answer', unixepoch('2026-12-11T09:59:59Z'));
+  `)
+  boundary.command.mockImplementation(async (_context, command: string, args: string[]) => {
+    if (command === 'git')
+      return { _tag: 'Ok', stdout: '', stderr: '' }
+    const sql = args[args.indexOf('--sql') + 1]!
+    return { _tag: 'Ok', stdout: JSON.stringify([{ success: true, results: db.prepare(sql).all() }]), stderr: '' }
+  })
+
+  const { report } = await runExternalChecks([databaseCheck], { required: [databaseCheck.id] }, { rootDir: root, env: {}, clock: () => now, since })
+  db.close()
+
+  expect(report.results[0]?.result).toMatchObject({
+    evidence: {
+      pipeline: { failed_jobs: 1, rejected_jobs: 3 },
+      failedJobFingerprints: [{ exception: 'Error: invalid_answer', count: 1 }],
+    },
+  })
+})
+
 it('counts only X Posts observed within the UTC day at the check time', async () => {
   const now = new Date('2026-10-05T10:00:00Z')
   const root = await mkdtemp(join(tmpdir(), 'skilld-checkin-x-observed-'))

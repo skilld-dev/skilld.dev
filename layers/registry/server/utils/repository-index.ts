@@ -112,7 +112,7 @@ export async function readRepositoryIndexStatus(
   jobId: string,
 ): Promise<RepositoryIndexStatusResponse | { _tag: 'missing' }> {
   const state = await readRepositoryJobState(db, jobId)
-  if (state._tag === 'missing' || state._tag === 'queued' || state._tag === 'failed')
+  if (state._tag !== 'complete')
     return state
 
   const skills = await findIndexedRepositorySkills(db, state.repository)
@@ -129,6 +129,7 @@ export type RepositoryJobState
   = | { _tag: 'missing' }
     | { _tag: 'queued', repository: GitHubRepository, progress: RepositoryIndexProgress }
     | { _tag: 'complete', repository: GitHubRepository }
+    | { _tag: 'held' | 'declined', repository: GitHubRepository, reason: string }
     | { _tag: 'failed', repository: GitHubRepository, reason: string }
 
 export async function readRepositoryJobState(
@@ -154,13 +155,8 @@ export async function readRepositoryJobState(
     const repository = repositoryFromJobPayload(active.payload)
     if (!repository)
       return { _tag: 'missing' }
-    if (active.failed_at != null) {
-      return {
-        _tag: 'failed',
-        repository,
-        reason: repositoryIndexFailureMessage(active.last_error),
-      }
-    }
+    if (active.failed_at != null)
+      return stoppedRepositoryJobState(repository, active.last_error)
     return active.completed_at == null
       ? { _tag: 'queued', repository, progress: repositoryJobProgress(active) }
       : { _tag: 'complete', repository }
@@ -175,12 +171,24 @@ export async function readRepositoryJobState(
     return { _tag: 'missing' }
   const repository = repositoryFromJobPayload(failed.payload)
   return repository
-    ? {
-        _tag: 'failed',
-        repository,
-        reason: repositoryIndexFailureMessage(failed.exception),
-      }
+    ? stoppedRepositoryJobState(repository, failed.exception)
     : { _tag: 'missing' }
+}
+
+/**
+ * The purpose gate stops the job the same way a failure does, but it asks for
+ * a person. Reported as a failure, it told owners to try again, and every
+ * retry met the same hold.
+ */
+function stoppedRepositoryJobState(
+  repository: GitHubRepository,
+  reason: string | null,
+): Exclude<RepositoryJobState, { _tag: 'missing' | 'queued' | 'complete' }> {
+  if (reason === 'repository_purpose_review_required')
+    return { _tag: 'held', repository, reason: REPOSITORY_HELD_MESSAGE }
+  if (reason === 'repository_admission_rejected')
+    return { _tag: 'declined', repository, reason: REPOSITORY_DECLINED_MESSAGE }
+  return { _tag: 'failed', repository, reason: repositoryIndexFailureMessage(reason) }
 }
 
 function repositoryJobProgress(row: RepositoryJobRow): RepositoryIndexProgress {
@@ -212,6 +220,9 @@ function repositoryFromJobPayload(payload: string): GitHubRepository | null {
     url: `https://github.com/${value.owner}/${value.repo}`,
   }
 }
+
+const REPOSITORY_DECLINED_MESSAGE = 'A person reviewed this repository and decided not to index it.'
+const REPOSITORY_HELD_MESSAGE = 'A person needs to review this repository before skilld can index it. Trying again will not change that.'
 
 export function repositoryIndexFailureMessage(reason: string | null | undefined): string {
   if (reason?.includes('repo fetch 404') || reason?.includes('repo fetch 410'))

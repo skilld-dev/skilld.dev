@@ -433,7 +433,7 @@ const starTrend = computed(() => {
     return null
   return history
 })
-const { data: liveSkill } = liveSkillFetch
+const { data: liveSkill, error: liveSkillError, status: liveSkillStatus } = liveSkillFetch
 
 const missingSkillQuery = computed(() => name.value
   .replace(/[-_:]+/g, ' ')
@@ -624,7 +624,9 @@ const contextChecks = computed(() => data.value?.sourceView.checks ?? {
   claudeListing: { _tag: 'unavailable' as const },
 })
 
-const audits = computed<SkillAudit[]>(() => liveSkill.value?.audits ?? [])
+const auditsUnavailable = computed(() => Boolean(liveSkillError.value))
+const auditsLoading = computed(() => hasLiveSkill.value && !auditsUnavailable.value && (liveSkillStatus.value === 'idle' || liveSkillStatus.value === 'pending'))
+const audits = computed<SkillAudit[]>(() => (auditsUnavailable.value || auditsLoading.value) ? [] : (liveSkill.value?.audits ?? []))
 const auditOverview = computed(() => resolveSkillAuditOverview(audits.value))
 
 // The base tones are for dark surfaces. Light mode needs a darker shade to
@@ -1571,7 +1573,6 @@ useHead(computed(() => ({
                   v-if="trendingAward"
                   :to="trendingAwardPath(trendingAward)"
                   class="skill-award"
-                  :aria-label="trendingAwardLabel(trendingAward)"
                   :title="trendingAwardLabel(trendingAward)"
                 >
                   <TrendingMark />
@@ -2450,6 +2451,8 @@ useHead(computed(() => ({
             <SkillThirdPartyChecks
               v-model:open="checksOpen"
               :audits="audits"
+              :unavailable="auditsUnavailable"
+              :loading="auditsLoading"
             />
             <SkillReceiptsPanel
               v-if="data.provenance"
@@ -2711,17 +2714,34 @@ useHead(computed(() => ({
             v-if="data.summary"
             aria-labelledby="summary-heading"
           >
-            <h2
-              id="summary-heading"
-              class="section-label mb-3"
-            >
-              What it does
-            </h2>
+            <div class="mb-3 flex items-center gap-1.5">
+              <h2
+                id="summary-heading"
+                class="section-label"
+              >
+                What it does
+              </h2>
+              <UPopover :content="{ side: 'top', align: 'start', sideOffset: 6 }">
+                <button
+                  type="button"
+                  class="inline-flex size-5 items-center justify-center rounded text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+                  aria-label="About generated summary and answers"
+                >
+                  <UIcon
+                    name="i-lucide-circle-help"
+                    class="size-3.5"
+                    aria-hidden="true"
+                  />
+                </button>
+                <template #content>
+                  <p class="max-w-64 p-3 text-xs leading-relaxed text-default">
+                    Generated from the current SKILL.md. Refreshes after source changes.
+                  </p>
+                </template>
+              </UPopover>
+            </div>
             <p class="text-sm leading-relaxed">
               {{ data.summary.text }}
-            </p>
-            <p class="mt-4 font-mono text-xs text-muted">
-              Generated from the current SKILL.md.
             </p>
           </section>
 
@@ -2729,12 +2749,35 @@ useHead(computed(() => ({
             v-if="data.faqs.length"
             aria-labelledby="faq-heading"
           >
-            <h2
-              id="faq-heading"
-              class="section-label mb-4"
-            >
-              Frequently asked
-            </h2>
+            <div class="mb-4 flex items-center gap-1.5">
+              <h2
+                id="faq-heading"
+                class="section-label"
+              >
+                Frequently asked
+              </h2>
+              <UPopover
+                v-if="!data.summary"
+                :content="{ side: 'top', align: 'start', sideOffset: 6 }"
+              >
+                <button
+                  type="button"
+                  class="inline-flex size-5 items-center justify-center rounded text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+                  aria-label="About generated answers"
+                >
+                  <UIcon
+                    name="i-lucide-circle-help"
+                    class="size-3.5"
+                    aria-hidden="true"
+                  />
+                </button>
+                <template #content>
+                  <p class="max-w-64 p-3 text-xs leading-relaxed text-default">
+                    Generated from the current SKILL.md. Refreshes after source changes.
+                  </p>
+                </template>
+              </UPopover>
+            </div>
             <div class="divide-y divide-default rounded-lg border border-default">
               <details
                 v-for="(faq, idx) in data.faqs"
@@ -2754,9 +2797,6 @@ useHead(computed(() => ({
                 </div>
               </details>
             </div>
-            <p class="mt-3 font-mono text-xs text-muted">
-              Generated from the current SKILL.md. These answers refresh after source changes.
-            </p>
           </section>
         </div>
       </div>

@@ -22,28 +22,30 @@ const contributionSummary = computed(() => [
 <template>
   <article class="community-creator">
     <div class="community-creator__identity">
-      <NuxtLink
-        :to="`/@${creator.login}`"
-        class="community-creator__profile group"
-      >
-        <CollectionAvatar
-          :src="avatarProxyUrl(creator.avatar)"
-          :name="displayName"
-          size="lg"
-          class="community-creator__avatar"
-        />
-        <span class="min-w-0">
-          <span class="block truncate text-lg font-semibold tracking-tight group-hover:text-muted">
-            {{ displayName }}
+      <h2>
+        <NuxtLink
+          :to="`/@${creator.login}`"
+          class="community-creator__profile group"
+        >
+          <CollectionAvatar
+            :src="avatarProxyUrl(creator.avatar)"
+            :name="displayName"
+            size="lg"
+            class="community-creator__avatar"
+          />
+          <span class="min-w-0">
+            <span class="block truncate text-lg font-semibold tracking-tight group-hover:text-muted">
+              {{ displayName }}
+            </span>
+            <span
+              v-if="displayName !== `@${creator.login}`"
+              class="mt-1 block truncate font-mono text-sm text-muted"
+            >
+              @{{ creator.login }}
+            </span>
           </span>
-          <span
-            v-if="displayName !== `@${creator.login}`"
-            class="mt-1 block truncate font-mono text-sm text-muted"
-          >
-            @{{ creator.login }}
-          </span>
-        </span>
-      </NuxtLink>
+        </NuxtLink>
+      </h2>
 
       <p class="mt-4 font-mono text-sm text-muted">
         {{ contributionSummary }}
@@ -57,7 +59,7 @@ const contributionSummary = computed(() => [
         class="community-contribution group"
       >
         <span class="flex items-center justify-between gap-4">
-          <span class="font-mono text-sm uppercase tracking-widest text-muted">
+          <span class="data-label">
             {{ creator.featured ? 'Featured collection' : 'Latest collection' }}
           </span>
           <UIcon
@@ -86,7 +88,6 @@ const contributionSummary = computed(() => [
               :key="`${skill.owner}/${skill.repo}/${skill.name}`"
               class="community-contribution__skill"
             >
-              <UIcon name="i-lucide-file-code-2" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
               <span class="truncate">{{ skill.displayName || skill.name }}</span>
             </li>
           </ul>
@@ -106,7 +107,7 @@ const contributionSummary = computed(() => [
       </NuxtLink>
 
       <section v-if="creator.topSkill" class="community-contribution community-contribution--skill" :aria-label="`Most starred skill by ${displayName}`">
-        <h3 class="font-mono text-sm uppercase tracking-widest text-muted">
+        <h3 class="data-label">
           Most starred skill
         </h3>
         <SkillCard
