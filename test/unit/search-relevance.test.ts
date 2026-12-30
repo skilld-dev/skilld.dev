@@ -288,6 +288,24 @@ describe('search relevance: lexical lane', () => {
     expect(rankedNamesFor(sqlite, 'zzqwx florble nonsense')).toEqual([])
   })
 
+  it('keeps Skill name prefixes but requires complete tag words in shared identifiers', () => {
+    sqlite.exec('SAVEPOINT tag_candidates')
+    try {
+      const insert = sqlite.prepare('INSERT INTO skills (owner, repo, name, display_name, slug) VALUES (?, ?, ?, ?, ?)')
+      insert.run('github', 'awesome-copilot', '3d-printing', '3D Printing', 'github/3d-printing')
+      insert.run('team', 'github-tools', 'ad-campaign-analyzer', 'Ad Campaign Analyzer', 'team/ad-campaign-analyzer')
+      insert.run('github', 'awesome-copilot', 'gitflow', 'Gitflow', 'github/gitflow')
+      insert.run('team', 'git-tools', 'rebase', 'Rebase', 'team/rebase')
+
+      const byTag = sqlite.prepare('SELECT name FROM skills_fts WHERE skills_fts MATCH ? ORDER BY name').pluck()
+      expect(byTag.all(buildIdentifierFtsQuery('git'))).toEqual(['gitflow', 'rebase'])
+      expect(byTag.all(buildIdentifierFtsQuery('github'))).toEqual(['3d-printing', 'ad-campaign-analyzer', 'gitflow'])
+    }
+    finally {
+      sqlite.exec('ROLLBACK TO tag_candidates; RELEASE tag_candidates')
+    }
+  })
+
   // Tag pages key off a single term and must not inherit the search lane's
   // description breadth, or they silently become "skills mentioning the word".
   it('keeps the identifier-qualified query off description matches', () => {
